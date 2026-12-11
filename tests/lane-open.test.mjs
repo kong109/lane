@@ -668,7 +668,7 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
       const res = await h.run(["open", "-c", "cont-wt"], repo);
       expect(res.code).toBe(0);
       const agentPane = h.driver.calls.open[0].opts.windows[0].panes.find((p) => p.agent);
-      expect(agentPane?.run).toContain("--continue");
+      expect(res.ctx.local.os === "windows" ? agentPane?.argv?.join(" ") : agentPane?.run).toContain("--continue");
     });
   });
 
@@ -701,7 +701,9 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
       const excludeText = await readFile(join(repo, ".git", "info", "exclude"), "utf8");
       expect(excludeText).toContain(".lane/");
       const inlinePane = h.driver.calls.open[0].opts.windows[0].panes.find((p) => p.agent);
-      expect(inlinePane?.run).toContain(`.lane/${briefFiles[0]}`);
+      expect(resInline.ctx.local.os === "windows" ? inlinePane?.argv?.join(" ") : inlinePane?.run).toContain(
+        `.lane/${briefFiles[0]}`,
+      );
       expect((await readLane(resInline.ctx.local, wtInline)).launch?.prompted).toBe(true);
 
       await writeRelFile(repo, "brief.md", "---\nagent: claude\n---\nPrompt from file body\n");
@@ -718,7 +720,9 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
       const onlyBriefs = (await readdir(join(wtOnly, ".lane"))).filter((f) => f.startsWith("brief-"));
       expect(onlyBriefs).toHaveLength(1);
       const onlyPane = h.driver.calls.open[2].opts.windows[0].panes.find((p) => p.agent);
-      expect(onlyPane?.run).not.toContain(".lane/brief-");
+      expect(resOnly.ctx.local.os === "windows" ? onlyPane?.argv?.join(" ") : onlyPane?.run).not.toContain(
+        ".lane/brief-",
+      );
       expect((await readLane(resOnly.ctx.local, wtOnly)).launch?.prompted).toBe(false);
 
       const resEditor = await h.run(["open", "-e", "wt-editor"], repo);

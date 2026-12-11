@@ -14,13 +14,23 @@ concurrency:
 
 jobs:
   tests:
-    name: Tests and installer on ${{ matrix.os }}
+    name: ${{ matrix.shard && format('Native Windows tests ({0})', matrix.shard) || format('Tests and installer on {0}', matrix.os) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+          - os: macos-latest
+          - os: windows-latest
+            shard: 1/4
+          - os: windows-latest
+            shard: 2/4
+          - os: windows-latest
+            shard: 3/4
+          - os: windows-latest
+            shard: 4/4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,7 +66,7 @@ jobs:
           printf '%s\n' "$api"
           test -f "$api"
       - name: Install and run this revision with Windows PowerShell
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.shard == '1/4'
         shell: powershell
         run: |
           $scratch = Join-Path $env:RUNNER_TEMP ('lane ci ' + [Guid]::NewGuid().ToString('N'))
@@ -65,6 +75,8 @@ jobs:
               $env:USERPROFILE = $scratch
               $env:LOCALAPPDATA = Join-Path $scratch 'data'
               $env:LANE_INSTALL_ARCHIVE = Join-Path $scratch 'lane.zip'
+              node.exe --version
+              if ($LASTEXITCODE -ne 0) { throw 'Node could not run in the installer test environment.' }
               git archive --format=zip --prefix=lane/ -o $env:LANE_INSTALL_ARCHIVE HEAD
               if ($LASTEXITCODE -ne 0) { throw 'Could not archive the checked-out revision.' }
               $version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
@@ -84,19 +96,24 @@ jobs:
           } finally {
               Remove-Item -LiteralPath $scratch -Recurse -Force
           }
-      - name: Run native Windows suites
+      - name: Run the Windows test shard
         if: runner.os == 'Windows' && !cancelled()
-        run: >-
-          bun test --timeout 30000
-          tests/lane-capture.test.mjs
-          tests/lane-cli.test.mjs
-          tests/lane-close.test.mjs
-          tests/lane-completions.test.mjs
-          tests/lane-config.test.mjs
-          tests/lane-contract.test.mjs
-          tests/lane-driver-herdr-bootstrap.test.mjs
-          tests/lane-launcher.test.mjs
-          tests/lane-license.test.mjs
+        shell: pwsh
+        env:
+          TEST_SHARD: ${{ matrix.shard }}
+        run: |
+          $posixSuites = @(
+              'lane-add.test.mjs',
+              'lane-driver-tuios.test.mjs',
+              'lane-lib-git.test.mjs',
+              'lane-lib-teardown.test.mjs',
+              'lane-remote.test.mjs'
+          )
+          $files = @(Get-ChildItem -Path tests -File -Recurse -Filter '*.test.mjs' |
+              Where-Object { $_.Name -notin $posixSuites } |
+              Sort-Object FullName |
+              ForEach-Object { $_.FullName })
+          bun test --timeout 30000 "--shard=$env:TEST_SHARD" @files
 
   lint:
     name: Shell, workflow, and Markdown lint
@@ -111,13 +128,25 @@ jobs:
         run: shellcheck install.sh bin/lane
       - name: Workflow lint
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo \
-            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
-            -no-color
+          scratch=$(mktemp -d)
+          trap 'rm -r "$scratch"' EXIT
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            --output "$scratch/actionlint.tar.gz"
+          printf '%s  %s\n' 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 \
+            "$scratch/actionlint.tar.gz" | sha256sum -c
+          tar -xzf "$scratch/actionlint.tar.gz" -C "$scratch" actionlint
+          "$scratch/actionlint" -no-color
       - name: Markdown lint
         run: npx --yes markdownlint-cli2@0.18.1 README.md 'docs/**/*.md'
       - name: Check relative Markdown links and fragments
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo \
-            lycheeverse/lychee:0.24.2@sha256:e2d19e57cf6ab037026f20b8e449a1f30d9d7f81eef4194763aab2eab20bd28d \
-            --offline --no-progress --include-fragments README.md 'docs/**/*.md'
+          scratch=$(mktemp -d)
+          trap 'rm -r "$scratch"' EXIT
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-musl.tar.gz \
+            --output "$scratch/lychee.tar.gz"
+          printf '%s  %s\n' 73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5 \
+            "$scratch/lychee.tar.gz" | sha256sum -c
+          tar -xzf "$scratch/lychee.tar.gz" -C "$scratch" --strip-components=1 lychee-x86_64-unknown-linux-musl/lychee
+          "$scratch/lychee" --offline --no-progress --include-fragments README.md 'docs/**/*.md'

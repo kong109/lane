@@ -10,8 +10,10 @@ $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyConti
 $nodeSupported = $false
 if ($node) {
     try {
-        & $node.Source -e "var v = process.versions.node.split('.'); process.exit(v[0] > 20 || (+v[0] === 20 && v[1] >= 3) ? 0 : 1)" 2>$null
-        $nodeSupported = $LASTEXITCODE -eq 0
+        $versionText = & $node.Path --version 2>$null
+        if ($LASTEXITCODE -eq 0 -and [string]$versionText -match '\Av([0-9]+\.[0-9]+\.[0-9]+)(?:[-+][^\s]+)?\z') {
+            $nodeSupported = [version]$Matches[1] -ge [version]'20.3.0'
+        }
     } catch {}
 }
 if (-not $nodeSupported) {
@@ -61,7 +63,7 @@ try {
     $installArgs = @($source)
     if ($Version) { $installArgs += $Version }
     if ($Force) { $installArgs += '--force' }
-    & $node.Source $installer @installArgs
+    & $node.Path $installer @installArgs
     exit $LASTEXITCODE
 } catch {
     [Console]::Error.WriteLine("lane: $($_.Exception.Message)")

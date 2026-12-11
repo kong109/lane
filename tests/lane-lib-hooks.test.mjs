@@ -611,7 +611,8 @@ describe("syncFiles, resolveFileOperations, and symlinkClaudeLocalMd", () => {
 
     const scriptSrc = join(from, "bin", "run.sh");
     await writeFile(scriptSrc, "#!/bin/sh\necho hi\n");
-    await chmod(scriptSrc, 0o755);
+    const scriptMode = process.platform === "win32" ? 0o444 : 0o755;
+    await chmod(scriptSrc, scriptMode);
 
     await writeFile(join(from, "tree", "a.txt"), "new-a");
     await writeFile(join(from, "tree", "sub", "b.txt"), "new-b");
@@ -632,7 +633,7 @@ describe("syncFiles, resolveFileOperations, and symlinkClaudeLocalMd", () => {
     });
 
     expect(await readFile(join(to, "bin", "run.sh"), "utf8")).toBe("#!/bin/sh\necho hi\n");
-    expect((await stat(join(to, "bin", "run.sh"))).mode & 0o111).toBe(0o111);
+    expect((await stat(join(to, "bin", "run.sh"))).mode & 0o777).toBe(scriptMode);
 
     expect(await readFile(join(to, "tree", "a.txt"), "utf8")).toBe("new-a");
     expect(await readFile(join(to, "tree", "sub", "b.txt"), "utf8")).toBe("new-b");

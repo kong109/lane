@@ -264,7 +264,7 @@ test("restores dead lane after server restart with resume, no focus, no hooks, n
     expect(openCall.opts.group).toBeUndefined();
     const agentPane = openCall.opts.windows.flatMap((w) => w.panes).find((p) => p.agent === true);
     expect(agentPane).toBeDefined();
-    expect(agentPane.run).toContain("--continue");
+    expect(env.ctx.local.os === "windows" ? agentPane.argv?.join(" ") : agentPane.run).toContain("--continue");
     expect(env.driver.readFocus(null)).toBeNull();
 
     expect(existsSync(hookMarker)).toBe(false);
@@ -314,7 +314,7 @@ test("restores when driver.epoch now returns null while lane.epoch was non-empty
     expect(code).toBe(0);
     expect(env.driver.calls.open).toHaveLength(1);
     const pane = env.driver.calls.open[0].opts.windows[0].panes[0];
-    expect(pane.run).toContain("resume --last");
+    expect(env.ctx.local.os === "windows" ? pane.argv?.join(" ") : pane.run).toContain("resume --last");
 
     const updated = await readLane(env.ctx.local, wt);
     expect(updated.epoch).toBeNull();
@@ -866,8 +866,10 @@ test("falls back to config.agent when lane.agent is null and clears sessionGroup
     const call = env.driver.calls.open[0];
     expect(call.opts.group).toBeUndefined();
     expect(call.opts.mode).toBe("session");
-    expect(call.opts.windows[0].panes[0].run).toContain("codex");
-    expect(call.opts.windows[0].panes[0].run).toContain("resume --last");
+    const pane = call.opts.windows[0].panes[0];
+    const command = env.ctx.local.os === "windows" ? pane.argv?.join(" ") : pane.run;
+    expect(command).toContain("codex");
+    expect(command).toContain("resume --last");
   });
 });
 

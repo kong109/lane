@@ -100,6 +100,7 @@ function makeContext(root, cwd, overrides = {}) {
     },
     ...overrides,
   });
+  if (!overrides.local && ctx.local.os === "windows") ctx.local.os = "linux";
   return {
     ctx,
     readStdout: () => stdoutText,

@@ -2297,7 +2297,7 @@ describe("preapprove and forgetTrust", () => {
       });
       expect(warnings).toEqual([]);
       expect(await readFile(codexPath, "utf8")).toContain('trust_level = "trusted"');
-      expect(statSync(codexPath).mode & 0o777).toBe(0o644);
+      expect(statSync(codexPath).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o644);
     }
 
     const badDate = "date = 2026-13-01\n";
@@ -2326,7 +2326,7 @@ describe("preapprove and forgetTrust", () => {
         env: tracked.env,
       }),
     ).toEqual([]);
-    expect(statSync(agyPath).mode & 0o777).toBe(0o644);
+    expect(statSync(agyPath).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o644);
   });
 
   test("preapprove remote probe readError preserves io.read host error message format", async () => {
