@@ -18,6 +18,9 @@ import {
 
 const GIT_ENV = {
   ...process.env,
+  GIT_CONFIG_COUNT: "1",
+  GIT_CONFIG_KEY_0: "core.autocrlf",
+  GIT_CONFIG_VALUE_0: "false",
   GIT_TERMINAL_PROMPT: "0",
   GIT_AUTHOR_NAME: "Lane Test",
   GIT_AUTHOR_EMAIL: "lane-test@example.com",
@@ -462,7 +465,8 @@ test("local rebase conflict exits 1 with guidance and leaves rebase state in pro
     expect(res.code).toBe(1);
     expect(res.stdout).toBe("Rebasing 'feat-conflict' onto 'main'...\n");
     expect(res.stderr).toContain("Rebase failed, likely due to conflicts.");
-    expect(res.stderr).toContain(`Please resolve them manually inside the worktree at '${wt}'.`);
+    const gitWorktree = git(wt, ["rev-parse", "--show-toplevel"]);
+    expect(res.stderr).toContain(`Please resolve them manually inside the worktree at '${gitWorktree}'.`);
     expect(res.stderr).toContain(
       "Then, run 'git rebase --continue' to proceed or 'git rebase --abort' to cancel.",
     );
@@ -821,8 +825,9 @@ test("rebase refuses local copy owned by remote lane on unreachable host", async
     });
     expect(res.code).toBe(1);
     expect(res.stdout).toBe("");
+    const gitWorktree = git(localCopy, ["rev-parse", "--show-toplevel"]);
     expect(res.stderr).toBe(
-      `Error: Cannot rebase '${localCopy}' locally: remote lane 'offline-copy' on unreachable host 'buildbox' owns this local copy.\n`,
+      `Error: Cannot rebase '${gitWorktree}' locally: remote lane 'offline-copy' on unreachable host 'buildbox' owns this local copy.\n`,
     );
     expect(git(localCopy, ["rev-parse", "HEAD"])).toBe(localHead);
   });

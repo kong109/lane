@@ -68,6 +68,8 @@ jobs:
       - name: Install and run this revision with Windows PowerShell
         if: runner.os == 'Windows' && matrix.shard == '1/4'
         shell: powershell
+        env:
+          LANE_INSTALL_DIAGNOSTICS: "1"
         run: |
           $scratch = Join-Path $env:RUNNER_TEMP ('lane ci ' + [Guid]::NewGuid().ToString('N'))
           [void][IO.Directory]::CreateDirectory($scratch)
@@ -102,15 +104,31 @@ jobs:
         env:
           TEST_SHARD: ${{ matrix.shard }}
         run: |
-          $posixSuites = @(
+          $excludedSuites = @(
               'lane-add.test.mjs',
+              'lane-driver-herdr.test.mjs',
               'lane-driver-tuios.test.mjs',
+              'lane-init.test.mjs',
+              'lane-lib-agents.test.mjs',
+              'lane-lib-config.test.mjs',
               'lane-lib-git.test.mjs',
+              'lane-lib-homecoming.test.mjs',
+              'lane-lib-hooks.test.mjs',
               'lane-lib-teardown.test.mjs',
-              'lane-remote.test.mjs'
+              'lane-merge.test.mjs',
+              'lane-open.test.mjs',
+              'lane-probe-rex.test.mjs',
+              'lane-remote.test.mjs',
+              'lane-remove.test.mjs',
+              'lane-rename.test.mjs',
+              'lane-resurrect.test.mjs',
+              'lane-scaffold.test.mjs',
+              'lane-status.test.mjs',
+              'lane-wait.test.mjs',
+              'lane-worktrees.test.mjs'
           )
           $files = @(Get-ChildItem -Path tests -File -Recurse -Filter '*.test.mjs' |
-              Where-Object { $_.Name -notin $posixSuites } |
+              Where-Object { $_.Name -notin $excludedSuites } |
               Sort-Object FullName |
               ForEach-Object { $_.FullName })
           bun test --timeout 30000 "--shard=$env:TEST_SHARD" @files

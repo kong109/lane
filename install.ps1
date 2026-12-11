@@ -6,17 +6,33 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
-$nodeSupported = $false
-if ($node) {
+$nodePath = (Get-Command node.exe -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue).Path
+$versionText = $null
+$parsedVersion = $null
+$nodeExitCode = $null
+$probeError = $null
+if ($nodePath) {
     try {
-        $versionText = & $node.Path --version 2>$null
-        if ($LASTEXITCODE -eq 0 -and [string]$versionText -match '\Av([0-9]+\.[0-9]+\.[0-9]+)(?:[-+][^\s]+)?\z') {
-            $nodeSupported = [version]$Matches[1] -ge [version]'20.3.0'
+        $versionText = & $nodePath --version 2>$null
+        $nodeExitCode = $LASTEXITCODE
+        if ($nodeExitCode -eq 0 -and ([string]$versionText).Trim() -match '\Av([0-9]+\.[0-9]+\.[0-9]+)(?:[-+][^\s]+)?\z') {
+            $parsedVersion = [version]$Matches[1]
         }
-    } catch {}
+    } catch {
+        $probeError = $_.Exception.Message
+    }
 }
-if (-not $nodeSupported) {
+if ($env:LANE_INSTALL_DIAGNOSTICS -eq '1') {
+    $probe = [ordered]@{
+        path = $nodePath
+        rawVersion = $versionText
+        parsedVersion = [string]$parsedVersion
+        exitCode = $nodeExitCode
+        error = $probeError
+    }
+    Write-Output "lane installer Node probe: $($probe | ConvertTo-Json -Compress)"
+}
+if (-not $parsedVersion -or $parsedVersion -lt [version]'20.3.0') {
     [Console]::Error.WriteLine('lane: Node.js 20.3.0 or later is required on PATH')
     exit 1
 }
@@ -63,7 +79,7 @@ try {
     $installArgs = @($source)
     if ($Version) { $installArgs += $Version }
     if ($Force) { $installArgs += '--force' }
-    & $node.Path $installer @installArgs
+    & $nodePath $installer @installArgs
     exit $LASTEXITCODE
 } catch {
     [Console]::Error.WriteLine("lane: $($_.Exception.Message)")

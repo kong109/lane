@@ -371,6 +371,7 @@ test("per-target sync error includes the failing target path", async () => {
 
     const res = await runLane(["sync-files", "--all"], { cwd: repo, rootDir: tmp });
     expect(res.code).toBe(1);
-    expect(res.stderr).toContain(`Failed to sync files to ${wt}`);
+    const gitWorktree = git(wt, ["rev-parse", "--show-toplevel"]);
+    expect(res.stderr).toContain(`Failed to sync files to ${gitWorktree}`);
   });
 });

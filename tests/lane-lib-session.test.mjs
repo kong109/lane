@@ -1214,20 +1214,20 @@ describe("placeBrief", () => {
     expect(mockReads).toEqual(["/tmp/repo\\dir/.git-dir /info/exclude"]);
     expect(mockPuts[1].hostPath).toBe("/tmp/repo\\dir/.git-dir /info/exclude");
 
-    const origTmpdir = process.env.TMPDIR;
+    const tempKeys = process.platform === "win32" ? ["TMP", "TEMP"] : ["TMPDIR"];
+    const tempValues = tempKeys.map((key) => [key, process.env[key]]);
     const missingTmp = join(repoDir, "nonexistent-tmpdir");
-    process.env.TMPDIR = missingTmp;
     try {
+      for (const key of tempKeys) process.env[key] = missingTmp;
       await expectLaneErrorAsync(
         placeBrief(mockIo, { workingDir: repoDir, text: "will fail staging" }),
         "error",
         /^Failed to stage temporary file/,
       );
     } finally {
-      if (origTmpdir === undefined) {
-        delete process.env.TMPDIR;
-      } else {
-        process.env.TMPDIR = origTmpdir;
+      for (const [key, value] of tempValues) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
       }
     }
   });
@@ -2577,7 +2577,7 @@ describe("startSession", () => {
       host: null,
       name: "grouped-fallback",
       cwd: dir,
-      worktree: dir,
+      worktree: process.platform === "win32" ? dir.replaceAll("\\", "/") : dir,
       launch,
       layout: makeLayout({
         mode: "session",

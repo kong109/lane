@@ -73,7 +73,7 @@ async function createRepo(root, name) {
   await writeFile(join(repoDir, "README.md"), `# ${name}\n`, "utf8");
   git(repoDir, ["add", "README.md"]);
   git(repoDir, ["commit", "-m", "initial"]);
-  return repoDir;
+  return git(repoDir, ["rev-parse", "--show-toplevel"]).trimEnd();
 }
 
 /**
@@ -93,7 +93,7 @@ async function addWorktree(repoDir, dirName, branch, opts = {}) {
     git(wtPath, ["add", opts.commitFile]);
     git(wtPath, ["commit", "-m", `add ${opts.commitFile}`]);
   }
-  return wtPath;
+  return git(wtPath, ["rev-parse", "--show-toplevel"]).trimEnd();
 }
 
 /**

@@ -23,7 +23,7 @@ The installers select the latest published GitHub release. To pin a release, pas
 - Node.js 20.3.0 or later and Git. Use the GitHub CLI for pull request operations.
 - A supported multiplexer for interactive sessions and your chosen agent CLI on the host where the agent will run.
 - `sh`, `curl`, and `tar` for the Linux or macOS installer. Windows PowerShell 5.1 or later for the Windows installer.
-- Bun and Git 2.48 or later for tests. Run `bun install` and `bun test tests/` for the full suite on Linux or macOS. Windows CI runs the native suites in four shards. See the POSIX suite exclusions in the [test workflow](.github/workflows/lane-tests.yml).
+- Bun and Git 2.48 or later for tests. Run `bun install` and `bun test tests/` for the full suite on Linux or macOS. Windows CI runs the native suites in four shards. See the Windows exclusions in the [test workflow](.github/workflows/lane-tests.yml).
 
 ## First run
 
