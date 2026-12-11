@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { createDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/herdr.mjs";
+import { createDriver } from "../scripts/lib/drivers/herdr.mjs";
 
 const runFile = promisify(execFile);
 const node = Bun.which("node");

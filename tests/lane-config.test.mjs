@@ -5,15 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { DEFAULT_GLOBAL_CONFIG } from "../plugins/pstack/skills/lane/scripts/lib/commands/config.mjs";
-import { EXAMPLE_PROJECT_CONFIG, loadConfig } from "../plugins/pstack/skills/lane/scripts/lib/config.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { parseYaml } from "../plugins/pstack/skills/lane/scripts/lib/yaml.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { DEFAULT_GLOBAL_CONFIG } from "../scripts/lib/commands/config.mjs";
+import { EXAMPLE_PROJECT_CONFIG, loadConfig } from "../scripts/lib/config.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { parseYaml } from "../scripts/lib/yaml.mjs";
 
 const LANE_CLI = fileURLToPath(
-  new URL("../plugins/pstack/skills/lane/scripts/lane.mjs", import.meta.url),
+  new URL("../scripts/lane.mjs", import.meta.url),
 );
 
 /** @type {string[]} */
@@ -57,7 +57,7 @@ function captureStreams() {
  * @param {string} cwd
  * @param {string} home
  * @param {Record<string, string>} [env]
- * @param {Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Context>} [overrides]
+ * @param {Partial<import("../scripts/lib/types.mjs").Context>} [overrides]
  */
 function makeContext(cwd, home, env = {}, overrides = {}) {
   const streams = captureStreams();

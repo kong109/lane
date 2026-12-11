@@ -16,9 +16,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { defaultContext, shellArgvFor } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { EXIT, LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+import { defaultContext, shellArgvFor } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { EXIT, LaneError } from "../scripts/lib/errors.mjs";
 import {
   FILE_OPERATION_KIND,
   resolveFileOperations,
@@ -26,8 +26,8 @@ import {
   symlinkClaudeLocalMd,
   syncFiles,
   TRANSFER_LIMIT,
-} from "../plugins/pstack/skills/lane/scripts/lib/files.mjs";
-import { runHooks } from "../plugins/pstack/skills/lane/scripts/lib/hooks.mjs";
+} from "../scripts/lib/files.mjs";
+import { runHooks } from "../scripts/lib/hooks.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -70,7 +70,7 @@ function makeSpyHostIo(os = "linux") {
   /** @type {Array<{ localPath: string, hostPath: string }>} */
   const putCalls = [];
 
-  /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+  /** @type {import("../scripts/lib/types.mjs").Io} */
   const io = {
     os,
     async exec(argv, opts = {}) {
@@ -362,7 +362,7 @@ describe("runHooks", () => {
   test("uses io.shellArgv(text) by default when io.os is windows", async () => {
     /** @type {string[][]} */
     const recorded = [];
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+    /** @type {import("../scripts/lib/types.mjs").Io} */
     const winIo = {
       os: "windows",
       async exec(argv) {
@@ -423,7 +423,7 @@ describe("runHooks", () => {
   test("drops absolute hook_shell on remote hosts (POSIX and Windows) and keeps relative shell", async () => {
     /** @type {string[][]} */
     const posixRecorded = [];
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+    /** @type {import("../scripts/lib/types.mjs").Io} */
     const posixIo = {
       os: "linux",
       async exec(argv) {
@@ -441,7 +441,7 @@ describe("runHooks", () => {
 
     /** @type {string[][]} */
     const winRecorded = [];
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+    /** @type {import("../scripts/lib/types.mjs").Io} */
     const winIo = {
       os: "windows",
       async exec(argv) {

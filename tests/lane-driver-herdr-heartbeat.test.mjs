@@ -8,7 +8,7 @@ import { join } from "node:path";
 test.skipIf(process.platform === "win32")("a pending heartbeat allows natural exit and closes the helper tab", async () => {
   const dir = await mkdtemp(join(tmpdir(), "lane-heartbeat-"));
   const cli = join(dir, "herdr");
-  const driverUrl = new URL("../plugins/pstack/skills/lane/scripts/lib/drivers/herdr.mjs", import.meta.url).href;
+  const driverUrl = new URL("../scripts/lib/drivers/herdr.mjs", import.meta.url).href;
   try {
     await writeFile(cli, `#!/usr/bin/env node
 const { existsSync, writeFileSync } = require("node:fs");

@@ -1,21 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
-import { resolveAgent } from "../plugins/pstack/skills/lane/scripts/lib/agents.mjs";
+import { resolveAgent } from "../scripts/lib/agents.mjs";
 import {
   briefFlags,
   foreachFromFrontmatter,
   loadBrief,
   parseBriefDocument,
   renderBrief,
-} from "../plugins/pstack/skills/lane/scripts/lib/brief.mjs";
-import { parseArgs, UsageError } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext, shellArgvFor } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+} from "../scripts/lib/brief.mjs";
+import { parseArgs, UsageError } from "../scripts/lib/cli.mjs";
+import { defaultContext, shellArgvFor } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
 import {
   classifyPaneCommand,
   deliverToAgent,
@@ -24,7 +24,7 @@ import {
   resolvePaneConfiguration,
   shellQuote,
   startSession,
-} from "../plugins/pstack/skills/lane/scripts/lib/session.mjs";
+} from "../scripts/lib/session.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -56,7 +56,7 @@ function createTrackedIo(cwd, opts = {}) {
   /** @type {Array<{ argv: string[], opts: Record<string, unknown> }>} */
   const execCalls = [];
 
-  /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+  /** @type {import("../scripts/lib/types.mjs").Io} */
   const io = {
     os: targetOs,
     async exec(argv, execOpts = {}) {
@@ -79,7 +79,7 @@ function createTrackedIo(cwd, opts = {}) {
 }
 
 /**
- * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} io
+ * @param {import("../scripts/lib/types.mjs").Io} io
  * @param {string} cwd
  * @param {string[]} args
  */
@@ -107,8 +107,8 @@ async function initTempGitRepo(prefix = "lane-session-repo-") {
 }
 
 /**
- * @param {Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").PaneSpec>} [overrides]
- * @returns {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").PaneSpec}
+ * @param {Partial<import("../scripts/lib/types.mjs").PaneSpec>} [overrides]
+ * @returns {import("../scripts/lib/types.mjs").PaneSpec}
  */
 function makePane(overrides = {}) {
   return {
@@ -125,8 +125,8 @@ function makePane(overrides = {}) {
 }
 
 /**
- * @param {Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").SessionLayout>} [overrides]
- * @returns {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").SessionLayout}
+ * @param {Partial<import("../scripts/lib/types.mjs").SessionLayout>} [overrides]
+ * @returns {import("../scripts/lib/types.mjs").SessionLayout}
  */
 function makeLayout(overrides = {}) {
   return {
@@ -206,6 +206,15 @@ async function writeEditorScript(dir, filename, body) {
   await writeFile(scriptPath, `#!/bin/sh\n${body}\n`, "utf8");
   await chmod(scriptPath, 0o755);
   return scriptPath;
+}
+
+async function writeNodeEditor(dir, name, body) {
+  const script = join(dir, `${name}.cjs`);
+  await writeFile(script, `const { writeFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+${body}
+`);
+  return `node ${JSON.stringify(script)}`;
 }
 
 describe("briefFlags", () => {
@@ -459,30 +468,18 @@ describe("loadBrief and parseBriefDocument", () => {
     const dir = await makeTempDir();
     const recordFile = join(dir, "recorded-path.txt");
 
-    const editorScript = await writeEditorScript(
+    const editorScript = await writeNodeEditor(
       dir,
-      "editor.sh",
-      `printf '%s' "$1" > "${recordFile}"
-cat <<'EOF' > "$1"
-
----
-source: editor
----
-From EDITOR script   
-
-EOF`,
+      "editor",
+      `writeFileSync(${JSON.stringify(recordFile)}, args[0]);
+writeFileSync(args[0], "\\n---\\nsource: editor\\n---\\nFrom EDITOR script   \\n\\n");`,
     );
 
-    const visualScript = await writeEditorScript(
+    const visualScript = await writeNodeEditor(
       dir,
-      "visual.sh",
-      `printf '%s' "$1" > "${recordFile}"
-cat <<'EOF' > "$1"
----
-source: visual
----
-From VISUAL script
-EOF`,
+      "visual",
+      `writeFileSync(${JSON.stringify(recordFile)}, args[0]);
+writeFileSync(args[0], "---\\nsource: visual\\n---\\nFrom VISUAL script\\n");`,
     );
 
     const fromEditor = await loadBrief({
@@ -515,16 +512,14 @@ EOF`,
     });
     expect(blankVisualFallback?.frontmatter).toEqual({ source: "editor" });
 
-    const argScript = await writeEditorScript(
+    const argScript = await writeNodeEditor(
       dir,
-      "with-args.sh",
-      `flag="$1"
-target="$2"
-printf 'arg=%s\n' "$flag" > "$target"`,
+      "with-args",
+      `writeFileSync(args[1], "arg=" + args[0] + "\\n");`,
     );
     const withArgs = await loadBrief({
       editor: true,
-      env: { EDITOR: `"${argScript}" --custom` },
+      env: { EDITOR: `${argScript} --custom` },
     });
     expect(withArgs).toEqual({
       frontmatter: null,
@@ -536,11 +531,11 @@ printf 'arg=%s\n' "$flag" > "$target"`,
     const dir = await makeTempDir();
     const recordFile = join(dir, "recorded-path.txt");
 
-    const emptyScript = await writeEditorScript(
+    const emptyScript = await writeNodeEditor(
       dir,
-      "empty.sh",
-      `printf '%s' "$1" > "${recordFile}"
-printf '   \n\t\n' > "$1"`,
+      "empty",
+      `writeFileSync(${JSON.stringify(recordFile)}, args[0]);
+writeFileSync(args[0], "   \\n\\t\\n");`,
     );
     await expectLaneErrorAsync(
       loadBrief({ editor: true, env: { EDITOR: emptyScript } }),
@@ -550,11 +545,11 @@ printf '   \n\t\n' > "$1"`,
     const emptyTmpPath = await readFile(recordFile, "utf8");
     expect(existsSync(emptyTmpPath)).toBe(false);
 
-    const failingScript = await writeEditorScript(
+    const failingScript = await writeNodeEditor(
       dir,
-      "fail.sh",
-      `printf '%s' "$1" > "${recordFile}"
-exit 3`,
+      "fail",
+      `writeFileSync(${JSON.stringify(recordFile)}, args[0]);
+process.exitCode = 3;`,
     );
     await expectLaneErrorAsync(
       loadBrief({ editor: true, env: { EDITOR: failingScript } }),
@@ -567,10 +562,10 @@ exit 3`,
 
   test("falls back from stale VISUAL to EDITOR, then to platform fallback on PATH, and errors when no editor exists", async () => {
     const dir = await makeTempDir();
-    const editorScript = await writeEditorScript(
+    const editorScript = await writeNodeEditor(
       dir,
-      "fallback-editor.sh",
-      `printf 'from working editor\n' > "$1"`,
+      "fallback-editor",
+      `writeFileSync(args[0], "from working editor\\n");`,
     );
 
     const fromFallbackEditor = await loadBrief({
@@ -587,19 +582,29 @@ exit 3`,
 
     const binDir = join(dir, "bin");
     await mkdir(binDir, { recursive: true });
-    await writeEditorScript(binDir, "nano", `printf 'from path nano\n' > "$1"`);
+    const fallbackEnv = { PATH: binDir };
+    if (process.platform === "win32") {
+      const preload = join(dir, "editor-preload.cjs");
+      await writeFile(preload, `require("node:fs").writeFileSync(process.argv[1], "from path editor\\n");
+process.exit(0);
+`);
+      await copyFile(Bun.which("node"), join(binDir, "code.exe"));
+      fallbackEnv.NODE_OPTIONS = `--require "${preload.replaceAll("\\", "/")}"`;
+    } else {
+      await writeEditorScript(binDir, "nano", `printf 'from path editor\n' > "$1"`);
+    }
 
     const fromPathFallback = await loadBrief({
       editor: true,
       env: {
         VISUAL: join(dir, "missing-visual"),
         EDITOR: "missing-editor-binary",
-        PATH: binDir,
+        ...fallbackEnv,
       },
     });
     expect(fromPathFallback).toEqual({
       frontmatter: null,
-      body: "from path nano",
+      body: "from path editor",
     });
 
     await expectLaneErrorAsync(
@@ -1181,7 +1186,7 @@ describe("placeBrief", () => {
     const mockPuts = [];
     /** @type {string[]} */
     const mockReads = [];
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+    /** @type {import("../scripts/lib/types.mjs").Io} */
     const mockIo = {
       os: "linux",
       async exec() {
@@ -2289,7 +2294,7 @@ describe("startSession", () => {
     const { io } = createTrackedIo(dir, { os: "linux" });
     const driver = createTestDriver();
 
-    /** @type {Array<[import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").SessionLayout, string]>} */
+    /** @type {Array<[import("../scripts/lib/types.mjs").SessionLayout, string]>} */
     const cases = [
       [
         makeLayout({ fromWindowsKey: true, mode: "session", windows: [] }),
@@ -2674,7 +2679,7 @@ describe("startSession", () => {
 
     const dollarDir = join(dir, "wt-$&-$$");
     await mkdir(dollarDir, { recursive: true });
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+    /** @type {import("../scripts/lib/types.mjs").Io} */
     const winDollarIo = {
       os: "windows",
       async exec() {

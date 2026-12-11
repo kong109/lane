@@ -4,24 +4,24 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { defaultContext, shellArgvFor } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+import { defaultContext, shellArgvFor } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
 import {
   gitCommonDir,
   localBranchExists,
   normalizeGitPath,
   worktreeAdd,
   worktreeList,
-} from "../plugins/pstack/skills/lane/scripts/lib/git.mjs";
-import { comeHome, hydrateLane } from "../plugins/pstack/skills/lane/scripts/lib/homecoming.mjs";
-import { readLane, worktreePath, writeLane } from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+} from "../scripts/lib/git.mjs";
+import { comeHome, hydrateLane } from "../scripts/lib/homecoming.mjs";
+import { readLane, worktreePath, writeLane } from "../scripts/lib/lanes.mjs";
 
 /**
- * @typedef {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Config} Config
- * @typedef {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Context} Context
- * @typedef {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} Io
- * @typedef {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane} Lane
+ * @typedef {import("../scripts/lib/types.mjs").Config} Config
+ * @typedef {import("../scripts/lib/types.mjs").Context} Context
+ * @typedef {import("../scripts/lib/types.mjs").Io} Io
+ * @typedef {import("../scripts/lib/types.mjs").Lane} Lane
  */
 
 const REMOTE_READ_SCRIPT =

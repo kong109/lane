@@ -14,11 +14,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createDriver as createRexDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/rex.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { listPointers, readLane } from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createDriver as createRexDriver } from "../scripts/lib/drivers/rex.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { listPointers, readLane } from "../scripts/lib/lanes.mjs";
 
 const tempDirs = [];
 afterEach(() => {
@@ -1109,7 +1109,7 @@ describe("lane add", () => {
 
   test("reads socket-backed piped stdin for --foreach when spawned via child_process", async () => {
     const h = makeHarness();
-    const cli = join(import.meta.dir, "..", "plugins", "pstack", "skills", "lane", "scripts", "lane.mjs");
+    const cli = join(import.meta.dir, "..", "scripts", "lane.mjs");
     const child = spawn("node", [cli, "add", "--dry-run", "pipe"], {
       cwd: h.repoDir,
       env: h.env,
@@ -1278,7 +1278,7 @@ describe("lane add", () => {
 
   test("waits for EOF on slow socket-backed piped stdin", async () => {
     const h = makeHarness();
-    const cli = join(import.meta.dir, "..", "plugins", "pstack", "skills", "lane", "scripts", "lane.mjs");
+    const cli = join(import.meta.dir, "..", "scripts", "lane.mjs");
     const child = spawn("node", [cli, "add", "--dry-run", "pipe"], {
       cwd: h.repoDir,
       env: h.env,

@@ -5,20 +5,20 @@ import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
 import {
   projectOf,
   readLane,
   worktreePath,
   writeLane,
   writePointer,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+} from "../scripts/lib/lanes.mjs";
 
 const LANE_BIN = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  "../plugins/pstack/skills/lane/scripts/lane.mjs",
+  "../scripts/lane.mjs",
 );
 
 const GIT_ENV = {

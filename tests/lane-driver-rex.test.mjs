@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 
-import { assertDriver, conformance, formatNodeRun } from "../plugins/pstack/skills/lane/scripts/lib/drivers/contract.mjs";
-import { loadDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/index.mjs";
+import { assertDriver, conformance, formatNodeRun } from "../scripts/lib/drivers/contract.mjs";
+import { loadDriver } from "../scripts/lib/drivers/index.mjs";
 import {
   buildStatusObservation,
   buildWindowLayout,
@@ -19,8 +19,8 @@ import {
   translateKey,
   wrapForNonPosixShell,
   wrapPosixLoginExec,
-} from "../plugins/pstack/skills/lane/scripts/lib/drivers/rex.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+} from "../scripts/lib/drivers/rex.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
 
 const EXEC_START = "__LANE_EXEC_START__";
 const EXEC_END = "__LANE_EXEC_END__";

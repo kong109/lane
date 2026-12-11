@@ -3,11 +3,11 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
-import { writeLane, writePointer } from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
+import { writeLane, writePointer } from "../scripts/lib/lanes.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -74,7 +74,7 @@ function addWorktree(repoDir, wtPath, branch) {
 }
 
 /**
- * @param {{ cwd: string, stateDir: string, driver: import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").LaneDriver }} opts
+ * @param {{ cwd: string, stateDir: string, driver: import("../scripts/lib/types.mjs").LaneDriver }} opts
  */
 function makeHarness(opts) {
   let stdout = "";
@@ -106,8 +106,8 @@ function makeHarness(opts) {
 }
 
 /**
- * @param {Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane>} overrides
- * @returns {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane}
+ * @param {Partial<import("../scripts/lib/types.mjs").Lane>} overrides
+ * @returns {import("../scripts/lib/types.mjs").Lane}
  */
 function makeLaneRecord(overrides) {
   return {

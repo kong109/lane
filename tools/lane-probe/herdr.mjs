@@ -7,15 +7,14 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { createConnection } from "node:net";
 import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { isMain } from "./is-main.mjs";
 
 export const DEFAULT_PREFIX = "probe-55-";
 const DEFAULT_TIMEOUT_MS = 20000;
@@ -4807,15 +4806,6 @@ async function main(argv = process.argv.slice(2)) {
 
   const allClean = hostReports.every((h) => h.cleanup?.ok !== false);
   return allClean ? 0 : 1;
-}
-
-function isMain(metaUrl) {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(fileURLToPath(metaUrl)) === realpathSync(process.argv[1]);
-  } catch {
-    return false;
-  }
 }
 
 if (isMain(import.meta.url)) {

@@ -200,7 +200,7 @@ Nine installed agent CLIs were launched inside a freshly created linked git work
 
 ## Driver implementation
 
-`plugins/pstack/skills/lane/scripts/lib/drivers/herdr.mjs` implements the 19 required `LaneDriver` methods using explicit CLI argument lists (`shell: false`) with `--machine <host>` for remote hosts and optional `--session <name>` for isolated local sessions. Every session reference is an opaque `herdr:1:<base64url>` string carrying `kind` (`session`, `window`, or `pane`), `host`, `workspaceId`, `tabId`, and `paneId`.
+`scripts/lib/drivers/herdr.mjs` implements the 19 required `LaneDriver` methods using explicit CLI argument lists (`shell: false`) with `--machine <host>` for remote hosts and optional `--session <name>` for isolated local sessions. Every session reference is an opaque `herdr:1:<base64url>` string carrying `kind` (`session`, `window`, or `pane`), `host`, `workspaceId`, `tabId`, and `paneId`.
 
 ### `OpenOpts` approximations and platform workarounds
 

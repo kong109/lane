@@ -161,7 +161,7 @@ Implications for `trust.mjs` (unit 10) and `drivers/tuios.mjs` (unit 13): `claud
 
 ## Driver implementation notes (unit 13)
 
-`plugins/pstack/skills/lane/scripts/lib/drivers/tuios.mjs` implements all 19 required `LaneDriver` methods over the `tuios` protocol version 1 Unix socket (`$TUIOS_SOCKET`, or `daemon.socket` from `tuios whoami --json`) with `open-host-connection` for remote hosts. The driver invokes the `tuios` binary directly with `shell: false` only for `whoami --json` and `cp --json --conflict replace`.
+`scripts/lib/drivers/tuios.mjs` implements all 19 required `LaneDriver` methods over the `tuios` protocol version 1 Unix socket (`$TUIOS_SOCKET`, or `daemon.socket` from `tuios whoami --json`) with `open-host-connection` for remote hosts. The driver invokes the `tuios` binary directly with `shell: false` only for `whoami --json` and `cp --json --conflict replace`.
 
 ### `OpenOpts` approximations and platform workarounds
 

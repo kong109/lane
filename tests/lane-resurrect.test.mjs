@@ -4,18 +4,16 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
 import {
   projectOf,
   readLane,
   writeLane,
   writePointer,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
-import { cases as parityCases } from "../tools/lane-parity/cases/resurrect.mjs";
-import { validateCase } from "../tools/lane-parity/policy.mjs";
+} from "../scripts/lib/lanes.mjs";
 
 const GIT_ENV = {
   ...process.env,
@@ -1065,13 +1063,4 @@ test("help flag documents --dry-run and exits 0", async () => {
     expect(code).toBe(0);
     expect(env.getStdout()).toContain("--dry-run");
   });
-});
-
-test("parity cases in tools/lane-parity/cases/resurrect.mjs pass validateCase statically", () => {
-  expect(parityCases.length).toBeGreaterThanOrEqual(4);
-  for (const parityCase of parityCases) {
-    const meta = validateCase(parityCase);
-    expect(meta.mode).toBe("both");
-    expect(parityCase.command).toBe("resurrect");
-  }
 });

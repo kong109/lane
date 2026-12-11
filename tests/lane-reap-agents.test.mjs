@@ -3,13 +3,12 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { runReapAgents } from "../plugins/pstack/skills/lane/scripts/lib/commands/reap-agents.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
-import { readLane, writeLane, writePointer } from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
-import { loadCases } from "../tools/lane-parity/cases.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { runReapAgents } from "../scripts/lib/commands/reap-agents.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
+import { readLane, writeLane, writePointer } from "../scripts/lib/lanes.mjs";
 
 const BASE_NOW = new Date("2026-06-15T12:00:00.000Z");
 
@@ -134,7 +133,7 @@ async function createFixture(opts = {}) {
       rawDriver.setStatus(session, laneOpts.observation);
     }
 
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane} */
+    /** @type {import("../scripts/lib/types.mjs").Lane} */
     const lane = {
       handle,
       project: "repo",
@@ -655,16 +654,6 @@ describe("lane reap-agents", () => {
     const res = await fx.runCli(argv);
     expect(res.code).toBe(2);
     expect(res.stderr).toContain("Error:");
-  });
-
-  test("parity cases module passes loadCases policy validation with zero refusals", async () => {
-    const casesPath = new URL("../tools/lane-parity/cases/reap-agents.mjs", import.meta.url).pathname;
-    const loaded = await loadCases(casesPath);
-    expect(loaded.map((c) => ({ name: c.name, mode: c.mode }))).toEqual([
-      { name: "reap-agents-empty-default", mode: "both" },
-      { name: "reap-agents-empty-hours", mode: "both" },
-      { name: "reap-agents-force-lane-only", mode: "lane-only" },
-    ]);
   });
 
   test("continues reaping healthy local lanes when status or statusMany throws on another lane", async () => {

@@ -1,10 +1,10 @@
 # tmux driver
 
-The tmux driver at `plugins/pstack/skills/lane/scripts/lib/drivers/tmux.mjs` lets a coordinator that sits in tmux open lanes on the local machine. It implements the 19-method `LaneDriver` contract from `plugins/pstack/skills/lane/scripts/lib/types.mjs`.
+The tmux driver at `scripts/lib/drivers/tmux.mjs` lets a coordinator that sits in tmux open lanes on the local machine. It implements the 19-method `LaneDriver` contract from `scripts/lib/types.mjs`.
 
 ## Local-only scope
 
-tmux has no remote transport. Under [decision 0001](../../decisions/0001-one-lane-contract-three-drivers.md), the tmux driver hosts local lanes only.
+tmux has no remote transport. Under [decision 0001](../decisions/0001-one-lane-contract-three-drivers.md), the tmux driver hosts local lanes only.
 
 - `available(host)` returns `false` without spawning a subprocess whenever `host` is not `null`. For `host === null`, it runs `tmux -V` and returns `true` when exit status is `0`.
 - `exec`, `put`, `open`, `find`, `epoch`, and `adopt` refuse any non-null `host` with `LaneError("error", ...)` stating that tmux hosts local lanes only and instructing the caller to pass `--mux` to choose a remote-capable multiplexer.
@@ -13,7 +13,7 @@ tmux has no remote transport. Under [decision 0001](../../decisions/0001-one-lan
 
 ## Agent state reporting
 
-tmux does not implement a program status protocol such as OSC 7501. Under [decision 0001](../../decisions/0001-one-lane-contract-three-drivers.md), the driver reports no agent state and never invokes `screen-classifier.mjs`.
+tmux does not implement a program status protocol such as OSC 7501. Under [decision 0001](../decisions/0001-one-lane-contract-three-drivers.md), the driver reports no agent state and never invokes `screen-classifier.mjs`.
 
 - `reportsState(kind)` always returns `false`.
 - `status(session)` returns `null` when the reference is invalid or from an earlier tmux server epoch, the pane is dead (`#{pane_dead} === "1"`), the pane is missing, or the pane's interactive shell holds the foreground with no foreground child process group (`pgid === tpgid`).

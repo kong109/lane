@@ -5,17 +5,16 @@ import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { loadCommands, main, parseArgs, UsageError } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext, shellArgvFor } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { assertDriver, conformance, DRIVER_METHODS } from "../plugins/pstack/skills/lane/scripts/lib/drivers/contract.mjs";
-import { loadDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/index.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { EXIT, LaneError, NAME } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
-import { parseYaml } from "../plugins/pstack/skills/lane/scripts/lib/yaml.mjs";
+import { loadCommands, main, parseArgs, UsageError } from "../scripts/lib/cli.mjs";
+import { defaultContext, shellArgvFor } from "../scripts/lib/context.mjs";
+import { assertDriver, conformance, DRIVER_METHODS } from "../scripts/lib/drivers/contract.mjs";
+import { loadDriver } from "../scripts/lib/drivers/index.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { EXIT, LaneError, NAME } from "../scripts/lib/errors.mjs";
+import { parseYaml } from "../scripts/lib/yaml.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const laneRoot = join(repoRoot, "plugins/pstack/skills/lane");
-const scriptsDir = join(laneRoot, "scripts");
+const scriptsDir = join(repoRoot, "scripts");
 const libDir = join(scriptsDir, "lib");
 const commandsDir = join(libDir, "commands");
 const laneEntry = join(scriptsDir, "lane.mjs");
@@ -755,8 +754,8 @@ describe("2. Library & driver exports", () => {
 });
 
 describe("3. No shell execution & vendor isolation", () => {
-  test("no .mjs file under plugins/pstack/skills/lane/ uses child_process.exec, execSync, or shell: true", async () => {
-    const files = await collectMjsFiles(laneRoot);
+  test("no .mjs file under scripts/ uses child_process.exec, execSync, or shell: true", async () => {
+    const files = await collectMjsFiles(scriptsDir);
     expect(files.length).toBeGreaterThan(20);
     expect(files.some((f) => f.endsWith(`${sep}vendor${sep}js-yaml.mjs`))).toBe(true);
 
@@ -766,7 +765,7 @@ describe("3. No shell execution & vendor isolation", () => {
       const source = await readFile(file, "utf8");
       const issues = findShellExecViolations(source);
       if (issues.length > 0) {
-        failures.push(`${relative(laneRoot, file)}: ${issues.join(", ")}`);
+        failures.push(`${relative(repoRoot, file)}: ${issues.join(", ")}`);
       }
     }
     expect(failures).toEqual([]);
@@ -809,7 +808,7 @@ describe("3. No shell execution & vendor isolation", () => {
   });
 
   test("only scripts/lib/yaml.mjs imports from vendor/", async () => {
-    const files = await collectMjsFiles(laneRoot);
+    const files = await collectMjsFiles(scriptsDir);
     const vendorDir = join(scriptsDir, "vendor");
     /** @type {string[]} */
     const importers = [];
@@ -820,7 +819,7 @@ describe("3. No shell execution & vendor isolation", () => {
       const staticVendor = /(?:^|[;\n])\s*import\s+(?:[^;'"`]*?\bfrom\s*)?["'][^"']*vendor\/[^"']*["']/;
       const dynamicVendor = /\bimport\s*\(\s*["'][^"']*vendor\/[^"']*["']\s*\)/;
       if (staticVendor.test(code) || dynamicVendor.test(code)) {
-        importers.push(relative(laneRoot, file).split(sep).join("/"));
+        importers.push(relative(repoRoot, file).split(sep).join("/"));
       }
     }
 
@@ -1957,7 +1956,7 @@ describe("7. Driver contract & test driver", () => {
     for (const method of DRIVER_METHODS) {
       proxy[method] = overrides[method] ?? raw[method].bind(raw);
     }
-    return /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").LaneDriver} */ (proxy);
+    return /** @type {import("../scripts/lib/types.mjs").LaneDriver} */ (proxy);
   }
 
   test("conformance suite passes every case on createTestDriver with 0 failures", async () => {

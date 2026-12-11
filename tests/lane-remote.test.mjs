@@ -8,11 +8,11 @@ import { join } from "node:path";
 
 setDefaultTimeout(30_000);
 
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { planGc } from "../plugins/pstack/skills/lane/scripts/lib/commands/remote.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { normalizeGitPath } from "../plugins/pstack/skills/lane/scripts/lib/git.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { planGc } from "../scripts/lib/commands/remote.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { normalizeGitPath } from "../scripts/lib/git.mjs";
 import {
   findLane,
   forgetPointer,
@@ -21,7 +21,7 @@ import {
   readLane,
   writeLane,
   writePointer,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+} from "../scripts/lib/lanes.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -125,7 +125,7 @@ async function writeUserConfig(home, yaml) {
  *   home: string,
  *   env?: Record<string, string>,
  *   drivers?: Record<string, ReturnType<typeof createTestDriver>>,
- *   overrides?: Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Context>,
+ *   overrides?: Partial<import("../scripts/lib/types.mjs").Context>,
  * }} opts
  */
 function makeContext(opts) {
@@ -1734,7 +1734,7 @@ describe("remote gc 9-row safety matrix (planGc + apply)", () => {
     const wt = join(root, "remote-wt", handle);
 
     /**
-     * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} io
+     * @param {import("../scripts/lib/types.mjs").Io} io
      * @param {string} branch
      */
     const recordOrphan = async (io, branch) => {
@@ -1768,7 +1768,7 @@ describe("remote gc 9-row safety matrix (planGc + apply)", () => {
    *   handle: string,
    *   withOrigin?: boolean,
    *   wrapStatusFail?: boolean,
-   *   setup: (f: Awaited<ReturnType<typeof initGcFixture>>, io: import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io) => Promise<{ branch: string }>,
+   *   setup: (f: Awaited<ReturnType<typeof initGcFixture>>, io: import("../scripts/lib/types.mjs").Io) => Promise<{ branch: string }>,
    *   noForce: { action: "remove" | "keep", worktreeExists: boolean, refExists: boolean },
    *   withForce: { action: "remove" | "keep", worktreeExists: boolean, refExists: boolean },
    * }>} */

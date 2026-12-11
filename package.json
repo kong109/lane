@@ -1,0 +1,18 @@
+{
+  "name": "lane",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Git worktrees and multiplexer sessions for coding agents",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "lane": "./scripts/lane.mjs"
+  },
+  "engines": {
+    "node": ">=20.3.0"
+  },
+  "scripts": {
+    "test": "bun test tests/",
+    "docs:commands": "node tools/update-readme-commands.mjs"
+  }
+}

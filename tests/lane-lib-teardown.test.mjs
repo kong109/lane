@@ -14,18 +14,18 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
-import { main, parseArgs } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { command as teardownCommand } from "../plugins/pstack/skills/lane/scripts/lib/commands/_teardown.mjs";
-import { defaultContext, shellArgvFor } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { buildExecLine } from "../plugins/pstack/skills/lane/scripts/lib/drivers/tuios.mjs";
-import { EXIT, LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+import { main, parseArgs } from "../scripts/lib/cli.mjs";
+import { command as teardownCommand } from "../scripts/lib/commands/_teardown.mjs";
+import { defaultContext, shellArgvFor } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { buildExecLine } from "../scripts/lib/drivers/tuios.mjs";
+import { EXIT, LaneError } from "../scripts/lib/errors.mjs";
 import {
   gitDir,
   localBranchExists,
   worktreeAdd,
   worktreeList,
-} from "../plugins/pstack/skills/lane/scripts/lib/git.mjs";
+} from "../scripts/lib/git.mjs";
 import {
   clonePath,
   listPointers,
@@ -33,7 +33,7 @@ import {
   readLane,
   writeLane,
   writePointer,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+} from "../scripts/lib/lanes.mjs";
 import {
   buildDeferredTeardownArgv,
   captureWorktreeIdentity,
@@ -47,8 +47,8 @@ import {
   removeTreeQuarantined,
   resolveLocalWorktreePath,
   runDeferredTeardown,
-} from "../plugins/pstack/skills/lane/scripts/lib/teardown.mjs";
-import { preapprove } from "../plugins/pstack/skills/lane/scripts/lib/trust.mjs";
+} from "../scripts/lib/teardown.mjs";
+import { preapprove } from "../scripts/lib/trust.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -283,7 +283,7 @@ function makeTestContext({
 }
 
 function makeHostIoFromDriver(driver, muxHost, os = "linux") {
-  /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+  /** @type {import("../scripts/lib/types.mjs").Io} */
   return {
     os,
     exec(argv, opts = {}) {
@@ -785,7 +785,7 @@ describe("removeLane: local teardown, call order, convergence, and safety", () =
 
     const baseCtx = makeTestContext({ cwd: repoDir, home, driver, config });
     let pointerCountAtTrashDelete = -1;
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Context} */
+    /** @type {import("../scripts/lib/types.mjs").Context} */
     let ctx;
     const spyLocal = {
       ...baseCtx.ctx.local,

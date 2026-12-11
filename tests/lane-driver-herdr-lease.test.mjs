@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-const driverUrl = new URL("../plugins/pstack/skills/lane/scripts/lib/drivers/herdr.mjs", import.meta.url).href;
+const driverUrl = new URL("../scripts/lib/drivers/herdr.mjs", import.meta.url).href;
 const leaseMs = 600;
 
 test.skipIf(process.platform === "win32").each(["idle", "running", "spill", "put"])(
