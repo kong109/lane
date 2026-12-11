@@ -2,15 +2,16 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
-import { defaultContext, shellArgvFor } from "../scripts/lib/context.mjs";
+import { defaultContext, detectOs, shellArgvFor } from "../scripts/lib/context.mjs";
 import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
 import { LaneError } from "../scripts/lib/errors.mjs";
 import {
   gitCommonDir,
   localBranchExists,
   normalizeGitPath,
+  realpathManyOnHost,
   worktreeAdd,
   worktreeList,
 } from "../scripts/lib/git.mjs";
@@ -185,7 +186,11 @@ async function setupFixture(opts = {}) {
   const branch = opts.branch ?? "feat/x";
   const host = opts.host ?? "remote-box";
 
-  const root = await makeTempDir("lane-hc-");
+  const driver = createTestDriver({ id: "rex" });
+  const localIo = ioFromTestDriver(driver, null, detectOs());
+  const hostIo = ioFromTestDriver(driver, host);
+
+  const [root] = await realpathManyOnHost(localIo, [await makeTempDir("lane-hc-")]);
   const bareDir = join(root, "origin.git");
   const localDir = join(root, "demo-repo");
   const hostDir = join(root, "remote-clone");
@@ -194,26 +199,24 @@ async function setupFixture(opts = {}) {
   await mkdir(bareDir, { recursive: true });
   await mkdir(homeDir, { recursive: true });
 
-  const driver = createTestDriver({ id: "rex" });
-  const localIo = ioFromTestDriver(driver, null);
-  const hostIo = ioFromTestDriver(driver, host);
-
   await git(localIo, bareDir, ["init", "--bare", "-b", "main"]);
   await git(localIo, null, ["clone", bareDir, localDir]);
   await git(localIo, localDir, ["config", "user.name", "Test Dev"]);
   await git(localIo, localDir, ["config", "user.email", "dev@example.com"]);
+  await git(localIo, localDir, ["config", "core.autocrlf", "false"]);
   const baseSha = await commitFile(localIo, localDir, "README.md", "v1\n", "initial commit");
   await git(localIo, localDir, ["push", "-u", "origin", "main"]);
 
   await git(hostIo, null, ["clone", bareDir, hostDir]);
   await git(hostIo, hostDir, ["config", "user.name", "Test Dev"]);
   await git(hostIo, hostDir, ["config", "user.email", "dev@example.com"]);
+  await git(hostIo, hostDir, ["config", "core.autocrlf", "false"]);
 
-  const realRoot = normalizeGitPath(realpathSync(root));
-  const realBare = normalizeGitPath(realpathSync(bareDir));
-  const realLocalRepo = normalizeGitPath(realpathSync(localDir));
-  const realHostRepo = normalizeGitPath(realpathSync(hostDir));
-  const realHome = normalizeGitPath(realpathSync(homeDir));
+  const realLocalRepo = await git(localIo, localDir, ["rev-parse", "--show-toplevel"]);
+  const realHostRepo = await git(hostIo, hostDir, ["rev-parse", "--show-toplevel"]);
+  const realBare = await git(localIo, bareDir, ["rev-parse", "--path-format=absolute", "--git-dir"]);
+  const realRoot = normalizeGitPath(dirname(realLocalRepo));
+  const realHome = normalizeGitPath(join(realRoot, "home"));
 
   const remoteWorktree = worktreePath(realHostRepo, handle);
   await worktreeAdd(hostIo, realHostRepo, {
@@ -338,9 +341,9 @@ describe("hydrateLane", () => {
     f.setConfig({
       files: { copy: ["seed.env"], symlink: ["shared.cfg"] },
       hooks: {
-        shell: ["sh", "-c"],
+        shell: ["node", "-e"],
         post_create: [
-          `printf "%s|%s|%s|%s" "$LANE_HANDLE" "$LANE_WORKTREE_PATH" "$LANE_PROJECT_ROOT" "$LANE_CONFIG_DIR" > "${markerFile}"`,
+          `require("node:fs").writeFileSync(${JSON.stringify(markerFile)}, [process.env.LANE_HANDLE, process.env.LANE_WORKTREE_PATH, process.env.LANE_PROJECT_ROOT, process.env.LANE_CONFIG_DIR].join("|"));`,
         ],
         pre_merge: [],
         pre_remove: [],
@@ -384,7 +387,9 @@ describe("hydrateLane", () => {
       files: { copy: ["local.txt"], symlink: [] },
       hooks: {
         shell: null,
-        post_create: [`touch "${hookSentinel}"`],
+        post_create: [process.platform === "win32"
+          ? `[IO.File]::WriteAllText('${hookSentinel.replaceAll("'", "''")}', '')`
+          : `touch "${hookSentinel}"`],
         pre_merge: [],
         pre_remove: [],
       },
@@ -413,7 +418,9 @@ describe("hydrateLane", () => {
       },
       hooks: {
         shell: null,
-        post_create: [`printf "%s" "$LANE_CONFIG_DIR" > "${cwdMarker}"`],
+        post_create: [process.platform === "win32"
+          ? `[IO.File]::WriteAllText('${cwdMarker.replaceAll("'", "''")}', $env:LANE_CONFIG_DIR)`
+          : `printf "%s" "$LANE_CONFIG_DIR" > "${cwdMarker}"`],
         pre_merge: [],
         pre_remove: [],
       },
@@ -434,7 +441,9 @@ describe("hydrateLane", () => {
       },
       hooks: {
         shell: null,
-        post_create: [`printf "%s" "$LANE_CONFIG_DIR" > "${cwdMarker}"`],
+        post_create: [process.platform === "win32"
+          ? `[IO.File]::WriteAllText('${cwdMarker.replaceAll("'", "''")}', $env:LANE_CONFIG_DIR)`
+          : `printf "%s" "$LANE_CONFIG_DIR" > "${cwdMarker}"`],
         pre_merge: [],
         pre_remove: [],
       },
@@ -674,7 +683,9 @@ describe("comeHome", () => {
     f.setConfig({
       hooks: {
         shell: null,
-        post_create: [`printf x >> "${hookCounterFile}"`],
+        post_create: [process.platform === "win32"
+          ? `[IO.File]::AppendAllText('${hookCounterFile.replaceAll("'", "''")}', 'x')`
+          : `printf x >> "${hookCounterFile}"`],
         pre_merge: [],
         pre_remove: [],
       },
@@ -2687,7 +2698,7 @@ describe("comeHome", () => {
     const linkWtParent = join(f.root, "nested", "dir", "link-wt-parent");
     await mkdir(realWtParent, { recursive: true });
     await mkdir(join(linkWtParent, ".."), { recursive: true });
-    await symlink(realWtParent, linkWtParent);
+    await symlink(realWtParent, linkWtParent, process.platform === "win32" ? "junction" : "dir");
 
     f.setConfig({ worktree_dir: linkWtParent });
 

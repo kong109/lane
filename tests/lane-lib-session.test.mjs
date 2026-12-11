@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -208,13 +209,13 @@ async function writeEditorScript(dir, filename, body) {
   return scriptPath;
 }
 
-async function writeNodeEditor(dir, name, body) {
+async function writeNodeEditor(dir, name, body, executable = "node") {
   const script = join(dir, `${name}.cjs`);
   await writeFile(script, `const { writeFileSync } = require("node:fs");
 const args = process.argv.slice(2);
 ${body}
 `);
-  return `node ${JSON.stringify(script)}`;
+  return `${JSON.stringify(executable)} ${JSON.stringify(script)}`;
 }
 
 describe("briefFlags", () => {
@@ -512,10 +513,15 @@ writeFileSync(args[0], "---\\nsource: visual\\n---\\nFrom VISUAL script\\n");`,
     });
     expect(blankVisualFallback?.frontmatter).toEqual({ source: "editor" });
 
+    const node = execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim();
+    const editorExecutable = join(dir, process.platform === "win32" ? "editor with spaces.exe" : "editor with spaces");
+    await copyFile(node, editorExecutable);
+    await chmod(editorExecutable, 0o755);
     const argScript = await writeNodeEditor(
       dir,
       "with-args",
       `writeFileSync(args[1], "arg=" + args[0] + "\\n");`,
+      editorExecutable,
     );
     const withArgs = await loadBrief({
       editor: true,

@@ -4,10 +4,10 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -20,37 +20,102 @@ const tagPattern = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
 
 function releaseVersion(dir) {
   if (!lstatSync(dir).isDirectory()) throw new Error("invalid lane release directory");
-  const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const version = `v${manifest.version}`;
+  const manifestPath = join(dir, "package.json");
+  const scripts = join(dir, "scripts");
   if (
-    manifest.name !== "lane" ||
-    !tagPattern.test(version) ||
-    !statSync(join(dir, "scripts", "lane.mjs")).isFile() ||
-    !statSync(join(dir, "scripts", "api.mjs")).isFile()
+    !lstatSync(manifestPath).isFile() ||
+    !lstatSync(scripts).isDirectory() ||
+    !lstatSync(join(scripts, "lane.mjs")).isFile() ||
+    !lstatSync(join(scripts, "api.mjs")).isFile()
   ) {
+    throw new Error("invalid lane source archive");
+  }
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const version = `v${manifest.version}`;
+  if (manifest.name !== "lane" || !tagPattern.test(version)) {
     throw new Error("invalid lane source archive");
   }
   return version;
 }
 
-function publishRelease(source, releaseDir, version) {
+function* runtimeEntries(source, relative) {
+  const path = join(source, relative);
+  const entry = lstatSync(path);
+  if (entry.isDirectory()) {
+    yield { relative, directory: true };
+    for (const name of readdirSync(path)) {
+      yield* runtimeEntries(source, join(relative, name));
+    }
+  } else if (entry.isFile()) {
+    yield { relative, directory: false };
+  } else {
+    throw new Error(`invalid lane source archive entry: ${relative}`);
+  }
+}
+
+function matchesReleaseEntry(source, releaseDir, { relative, directory }) {
+  const path = join(releaseDir, relative);
+  const installed = lstatSync(path, { throwIfNoEntry: false });
+  if (!installed) return false;
+  const matches = directory
+    ? installed.isDirectory()
+    : installed.isFile() && readFileSync(join(source, relative)).equals(readFileSync(path));
+  if (!matches) {
+    throw new Error(`installed lane release differs from the archive at ${path} (move ${releaseDir} aside and retry)`);
+  }
+  return true;
+}
+
+function missingReleaseEntries(source, releaseDir, entries) {
+  if (!lstatSync(releaseDir).isDirectory()) {
+    throw new Error(`installed lane release is not a directory at ${releaseDir}`);
+  }
+  const expected = new Set(entries.map((entry) => entry.relative));
+  return entries.filter((entry) => {
+    if (!matchesReleaseEntry(source, releaseDir, entry)) return true;
+    if (entry.directory) {
+      for (const name of readdirSync(join(releaseDir, entry.relative))) {
+        const relative = join(entry.relative, name);
+        if (!expected.has(relative)) {
+          const path = join(releaseDir, relative);
+          throw new Error(`unexpected installed lane release entry at ${path} (move ${releaseDir} aside and retry)`);
+        }
+      }
+    }
+    return false;
+  });
+}
+
+function publishRelease(source, releaseDir, entries) {
   const dataDir = dirname(releaseDir);
   mkdirSync(dataDir, { recursive: true });
-  if (!lstatSync(releaseDir, { throwIfNoEntry: false })) {
-    const stage = mkdtempSync(join(dataDir, ".install-"));
-    try {
-      cpSync(source, stage, { recursive: true });
+  const existing = lstatSync(releaseDir, { throwIfNoEntry: false });
+  let missing = existing ? missingReleaseEntries(source, releaseDir, entries) : undefined;
+  if (missing?.length === 0) return;
+
+  const stage = mkdtempSync(join(dataDir, ".install-"));
+  try {
+    cpSync(source, stage, { recursive: true });
+    if (!existing) {
       try {
         renameSync(stage, releaseDir);
+        return;
       } catch (error) {
         if (!lstatSync(releaseDir, { throwIfNoEntry: false })) throw error;
       }
-    } finally {
-      rmSync(stage, { recursive: true, force: true });
+      missing = missingReleaseEntries(stage, releaseDir, entries);
     }
-  }
-  if (releaseVersion(releaseDir) !== version) {
-    throw new Error(`a different lane release already exists at ${releaseDir}`);
+    for (const entry of missing) {
+      const path = join(releaseDir, entry.relative);
+      try {
+        if (entry.directory) mkdirSync(path);
+        else linkSync(join(stage, entry.relative), path);
+      } catch (error) {
+        if (error.code !== "EEXIST" || !matchesReleaseEntry(stage, releaseDir, entry)) throw error;
+      }
+    }
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
   }
 }
 
@@ -131,6 +196,8 @@ try {
   const version = releaseVersion(source);
   const tag = args.find((arg) => arg && arg !== "--force") ?? version;
   if (!tagPattern.test(tag)) throw new Error("expected a release tag such as v0.1.0");
+  if (tag !== version) throw new Error(`tag ${tag} does not match archive version ${version}`);
+  const entries = [{ relative: "package.json", directory: false }, ...runtimeEntries(source, "scripts")];
 
   const home = windows ? process.env.USERPROFILE || homedir() : homedir();
   if (!isAbsolute(home)) throw new Error("could not determine the home directory");
@@ -143,7 +210,7 @@ try {
   const binDir = join(home, ".local", "bin");
   const launcher = join(binDir, windows ? "lane.cmd" : "lane");
   checkLauncher(launcher, force);
-  publishRelease(source, releaseDir, version);
+  publishRelease(source, releaseDir, entries);
   publishLauncher(binDir, launcher, launcherSource(join(releaseDir, "scripts", "lane.mjs")), force);
   process.stdout.write(`Installed lane ${version.slice(1)} at ${launcher}\n`);
 } catch (error) {

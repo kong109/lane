@@ -12,7 +12,7 @@
     "node": ">=20.3.0"
   },
   "scripts": {
-    "test": "bun test tests/",
+    "test": "bun test --timeout 30000 tests/",
     "docs:commands": "node tools/update-readme-commands.mjs"
   }
 }

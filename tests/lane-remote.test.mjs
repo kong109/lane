@@ -1599,6 +1599,7 @@ describe("round 3 regression coverage", () => {
     const existingSettings = join(remoteHome, ".gemini", "settings.json");
     await writeFile(existingSettings, '{"theme":"dark"}\n', { encoding: "utf8", mode: 0o600 });
     await chmod(existingSettings, 0o600);
+    const expectedMode = process.platform === "win32" ? (await stat(existingSettings)).mode & 0o777 : 0o600;
 
     await writeUserConfig(
       home,
@@ -1607,12 +1608,13 @@ describe("round 3 regression coverage", () => {
 
     const driver = createTestDriver({ id: "rex" });
     const origExec = driver.exec.bind(driver);
+    const node = execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim();
     driver.exec = async (host, argv, opts) => {
       if (argv[0] === "node" && argv[1] === "-e" && argv[2]?.includes("os').homedir()")) {
         return { code: 0, stdout: remoteHome, stderr: "" };
       }
       if (argv[0] === "node" && argv[1] === "-e" && argv[2]?.includes("XDG_DATA_HOME")) {
-        return origExec(host, argv, {
+        return origExec(host, [node, ...argv.slice(1)], {
           ...opts,
           env: { ...(opts?.env ?? {}), XDG_DATA_HOME: hostXdgData },
         });
@@ -1626,7 +1628,8 @@ describe("round 3 regression coverage", () => {
       env: { REX_BLOCK: "", XDG_DATA_HOME: localXdgData },
       drivers: { rex: driver },
     });
-    expect(await main(["remote", "login", "--import", "box", "opencode"], ocRun.ctx)).toBe(0);
+    const opencodeCode = await main(["remote", "login", "--import", "box", "opencode"], ocRun.ctx);
+    expect(opencodeCode, ocRun.streams.err()).toBe(0);
     expect(await readFile(join(hostXdgData, "opencode", "auth.json"), "utf8")).toBe('{"oc":1}\n');
 
     const gemRun = makeContext({
@@ -1635,9 +1638,10 @@ describe("round 3 regression coverage", () => {
       env: { REX_BLOCK: "" },
       drivers: { rex: driver },
     });
-    expect(await main(["remote", "login", "--import", "box", "gemini"], gemRun.ctx)).toBe(0);
+    const geminiCode = await main(["remote", "login", "--import", "box", "gemini"], gemRun.ctx);
+    expect(geminiCode, gemRun.streams.err()).toBe(0);
     const st = await stat(existingSettings);
-    expect(st.mode & 0o777).toBe(0o600);
+    expect(st.mode & 0o777).toBe(expectedMode);
     expect(JSON.parse(await readFile(existingSettings, "utf8")).security.auth.selectedType).toBe(
       "oauth-personal",
     );

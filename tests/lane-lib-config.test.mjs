@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, normalize, sep } from "node:path";
+import { join, normalize, resolve, sep } from "node:path";
 
 import {
   EXAMPLE_PROJECT_CONFIG,
@@ -821,13 +821,13 @@ worktree_dir: "~/lanes/{project}"
       cwd: nonGit,
     });
     expect(cfgOutside.layout.windowPrefix).toBe("{project}: ");
-    expect(cfgOutside.worktree_dir).toBe(join(homedir(), "lanes/{project}"));
+    expect(cfgOutside.worktree_dir).toBe(`${join(homedir(), "lanes")}/{project}`);
 
     const cfgHomeInside = await loadConfig(defaultContext({ cwd: repo }).local, {
       configDir,
       cwd: repo,
     });
-    expect(cfgHomeInside.worktree_dir).toBe(join(homedir(), "lanes/northwind"));
+    expect(cfgHomeInside.worktree_dir).toBe(`${join(homedir(), "lanes")}/northwind`);
   });
 
   test("parses cleanup.min_age integers and duration units", async () => {
@@ -1390,10 +1390,17 @@ hosts:
 
 describe("12. Boundary behavior (mock Io, defaultsRoot, audit W8 deferral)", () => {
   test("works through a pure mock Io without real files on disk", async () => {
+    const virtual = resolve(sep, "virtual");
+    const configDir = join(virtual, "config");
+    const repo = join(virtual, "repo");
+    const pkg = join(repo, "pkg");
+    const sub = join(pkg, "sub");
+    const gitDir = join(repo, ".git");
+    const projectFile = join(pkg, ".lane.yaml");
     /** @type {Record<string, string>} */
     const files = {
-      "/virtual/config/config.yaml": "agent: codex\nhosts:\n  box-a:\n    os: linux\n    projects: /srv/code\n",
-      "/virtual/repo/pkg/.lane.yaml": "main_branch: main\nworktree_dir: ../wt/{project}\n",
+      [join(configDir, "config.yaml")]: "agent: codex\nhosts:\n  box-a:\n    os: linux\n    projects: /srv/code\n",
+      [projectFile]: "main_branch: main\nworktree_dir: ../wt/{project}\n",
     };
 
     /** @type {import('../scripts/lib/types.mjs').Io} */
@@ -1401,13 +1408,13 @@ describe("12. Boundary behavior (mock Io, defaultsRoot, audit W8 deferral)", () 
       os: "linux",
       async exec(argv) {
         if (argv[0] === "git" && argv[1] === "rev-parse" && argv[2] === "--show-toplevel") {
-          return { code: 0, stdout: "/virtual/repo\n", stderr: "" };
+          return { code: 0, stdout: `${repo}\n`, stderr: "" };
         }
         if (argv[0] === "git" && argv[1] === "rev-parse" && argv[2] === "--git-dir") {
-          return { code: 0, stdout: "/virtual/repo/.git\n/virtual/repo/.git\n", stderr: "" };
+          return { code: 0, stdout: `${gitDir}\n${gitDir}\n`, stderr: "" };
         }
         if (argv[0] === "git" && argv[1] === "worktree" && argv[2] === "list") {
-          return { code: 0, stdout: "worktree /virtual/repo\nHEAD abc\nbranch refs/heads/main\n", stderr: "" };
+          return { code: 0, stdout: `worktree ${repo}\nHEAD abc\nbranch refs/heads/main\n`, stderr: "" };
         }
         return { code: 1, stdout: "", stderr: "unexpected" };
       },
@@ -1420,20 +1427,20 @@ describe("12. Boundary behavior (mock Io, defaultsRoot, audit W8 deferral)", () 
       },
     };
 
-    const found = await findProjectConfig(mockLocal, "/virtual/repo/pkg/sub");
+    const found = await findProjectConfig(mockLocal, sub);
     expect(found).toEqual({
-      file: "/virtual/repo/pkg/.lane.yaml",
-      dir: "/virtual/repo/pkg",
+      file: projectFile,
+      dir: pkg,
       relDir: "pkg",
     });
 
     const cfg = await loadConfig(mockLocal, {
-      configDir: "/virtual/config",
-      cwd: "/virtual/repo/pkg/sub",
+      configDir,
+      cwd: sub,
     });
     expect(cfg.agent).toBe("codex");
     expect(cfg.main_branch).toBe("main");
-    expect(cfg.worktree_dir).toBe("/virtual/wt/repo");
+    expect(cfg.worktree_dir).toBe(join(virtual, "wt", "repo"));
     expect(cfg.location).toEqual(found);
     expect(hostFor(cfg, "box-a")).toEqual({ os: "linux", projects: "/srv/code" });
   });
@@ -1619,7 +1626,7 @@ worktree_dir: "../wt/{project}"
     expect(cfg.worktree_dir).toBe(normalize(join(repo, "../wt/app$&")));
   });
 
-  test("resolves relative --config through symlinks before '..', rejects missing targets without lexical fallback, and handles '~//' and trailing-backslash cwd", async () => {
+  test("resolves relative --config through symlinks before '..' and rejects missing targets without lexical fallback", async () => {
     const base = await makeTempDir();
     const configDir = join(base, "user-config");
     await mkdir(configDir, { recursive: true });
@@ -1665,6 +1672,13 @@ worktree_dir: "../wt/{project}"
         }),
       ["Config file not found: current/../custom.yaml"],
     );
+  });
+
+  test("preserves tilde worktree path components and handles trailing-backslash cwd", async () => {
+    const base = await makeTempDir();
+    const configDir = join(base, "user-config");
+    await mkdir(configDir, { recursive: true });
+    const repo = await initRepo(base, "symlink-repo");
 
     await writeFile(
       join(configDir, "config.yaml"),

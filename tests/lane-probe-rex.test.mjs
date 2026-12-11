@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as rexModule from "../tools/lane-probe/rex.mjs";
@@ -996,12 +996,15 @@ describe("config parsing and host role assignment", () => {
   });
 
   test("resolves config path precedence (--config > absolute XDG_CONFIG_HOME > ~/.config)", () => {
-    expect(resolveConfigPath({ cliConfig: "/tmp/custom.yaml", env: { XDG_CONFIG_HOME: "/xdg" }, home: "/home/u" }))
-      .toBe("/tmp/custom.yaml");
-    expect(resolveConfigPath({ env: { XDG_CONFIG_HOME: "/xdg/cfg" }, home: "/home/u" }))
-      .toBe("/xdg/cfg/lane/config.yaml");
-    expect(resolveConfigPath({ env: { XDG_CONFIG_HOME: "relative/path" }, home: "/home/u" }))
-      .toBe("/home/u/.config/lane/config.yaml");
+    const home = join(tmpdir(), "home", "u");
+    const cliConfig = join(tmpdir(), "custom.yaml");
+    const xdgConfig = join(tmpdir(), "xdg", "cfg");
+    expect(resolveConfigPath({ cliConfig, env: { XDG_CONFIG_HOME: xdgConfig }, home }))
+      .toBe(cliConfig);
+    expect(resolveConfigPath({ env: { XDG_CONFIG_HOME: xdgConfig }, home }))
+      .toBe(join(xdgConfig, "lane", "config.yaml"));
+    expect(resolveConfigPath({ env: { XDG_CONFIG_HOME: "relative/path" }, home }))
+      .toBe(join(home, ".config", "lane", "config.yaml"));
   });
 
   test("rejects invalid YAML, invalid os, and missing config file cleanly", () => {
@@ -4261,7 +4264,8 @@ describe("overseer ruling: zero host text in report and doc, owner-only raw log"
       expect(report.rawLog.entryCount).toBeGreaterThan(0);
 
       const rawLogAbs = join(tempStateDir, report.rawLog.relativePath);
-      expect(relative(repoRoot, rawLogAbs).startsWith("..")).toBe(true);
+      const logFromRepo = relative(repoRoot, rawLogAbs);
+      expect(isAbsolute(logFromRepo) || logFromRepo.startsWith(`..${sep}`)).toBe(true);
       const rawContent = readFileSync(rawLogAbs, "utf8");
       expect(rawContent).toContain(RAW_MARKER);
 

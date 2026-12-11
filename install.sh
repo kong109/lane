@@ -11,7 +11,9 @@ force=
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --version)
-      [ "$#" -ge 2 ] && [ -n "$2" ] || fail 'usage: sh install.sh [--version vX.Y.Z] [--force]'
+      if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+        fail 'usage: sh install.sh [--version vX.Y.Z] [--force]'
+      fi
       version=$2
       shift 2
       ;;

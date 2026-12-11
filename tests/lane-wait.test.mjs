@@ -85,8 +85,9 @@ function openAgent(driver, name, cwd) {
 
 /** @param {string[]} args @param {string} cwd */
 function git(args, cwd) {
-  execFileSync("git", args, {
+  return execFileSync("git", args, {
     cwd, stdio: "pipe",
+    encoding: "utf8",
     env: {
       ...process.env,
       GIT_AUTHOR_NAME: "Test User", GIT_AUTHOR_EMAIL: "test@example.com",
@@ -123,9 +124,10 @@ async function createFixture(fOpts = {}) {
 
   /** @param {string} handle @param {any} [laneOpts] */
   async function addLane(handle, laneOpts = {}) {
-    const wtPath = laneOpts.worktreePath ?? join(root, "repo__worktrees", handle);
+    const newPath = laneOpts.worktreePath ?? join(root, "repo__worktrees", handle);
     const branch = laneOpts.branch ?? `feat/${handle}`;
-    git(["worktree", "add", "-b", branch, wtPath, "main"], repo);
+    git(["worktree", "add", "-b", branch, newPath, "main"], repo);
+    const wtPath = git(["rev-parse", "--show-toplevel"], newPath).trim();
 
     let session = laneOpts.session ?? null;
     if (laneOpts.openSession !== false && session === null) session = await openAgent(rawDriver, handle, wtPath);

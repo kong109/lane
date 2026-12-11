@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { main } from "../scripts/lib/cli.mjs";
 import { defaultContext } from "../scripts/lib/context.mjs";
 import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { normalizeGitPath } from "../scripts/lib/git.mjs";
 import {
   projectOf,
   readLane,
@@ -24,6 +25,9 @@ const LANE_BIN = resolve(
 const GIT_ENV = {
   ...process.env,
   GIT_TERMINAL_PROMPT: "0",
+  GIT_CONFIG_COUNT: "1",
+  GIT_CONFIG_KEY_0: "core.autocrlf",
+  GIT_CONFIG_VALUE_0: "false",
   GIT_AUTHOR_NAME: "Lane Test",
   GIT_AUTHOR_EMAIL: "lane-test@example.com",
   GIT_COMMITTER_NAME: "Lane Test",
@@ -59,10 +63,14 @@ async function withTempDir(fn) {
 }
 
 async function makeEditorScript(dir, message = "automated commit message") {
-  const scriptPath = join(dir, "fake-editor.sh");
-  await writeFile(scriptPath, `#!/bin/sh\nprintf '%s\\n' ${JSON.stringify(message)} > "$1"\n`, "utf8");
-  await chmod(scriptPath, 0o755);
-  return scriptPath;
+  const scriptPath = join(dir, "fake-editor.cjs");
+  await writeFile(scriptPath, `require("node:fs").writeFileSync(process.argv[2], ${JSON.stringify(`${message}\n`)});\n`);
+  const quoteGitShell = (arg) => `'${(process.platform === "win32" ? normalizeGitPath(arg) : arg).replaceAll("'", "'\\''")}'`;
+  return `${quoteGitShell(Bun.which("node"))} ${quoteGitShell(scriptPath)}`;
+}
+
+function hookRow(posix, windows) {
+  return `  - ${JSON.stringify(process.platform === "win32" ? windows : posix)}`;
 }
 
 async function initRepo(repoDir, files = {}) {
@@ -90,7 +98,7 @@ async function commitFile(repoDir, relPath, content, message) {
   git(repoDir, ["commit", "-m", message]);
 }
 
-async function createCtx({ cwd, rootDir, env = {}, driver = createTestDriver(), ioFor = undefined }) {
+async function createCtx({ cwd, rootDir, env = {}, driver = createTestDriver({ env: GIT_ENV }), ioFor = undefined }) {
   const configDir = join(rootDir, ".xdg-config", "lane");
   const stateDir = join(rootDir, ".xdg-state", "lane");
   await mkdir(configDir, { recursive: true });
@@ -398,12 +406,19 @@ test("-k/--keep and --cleanup overriding merge_keep: true", async () => {
 test("pre_merge and pre_remove hooks respect -n/--no-verify and --no-hooks", async () => {
   await withTempDir(async (tmp) => {
     const hookLog = join(tmp, "hooks.log");
+    const windowsHookLog = `'${hookLog.replaceAll("'", "''")}'`;
     const repo = await initRepo(join(tmp, "repo"), {
       ".lane.yaml": [
         "pre_merge:",
-        `  - 'printf "pre_merge:%s:%s:%s\\n" "$LANE_HANDLE" "$LANE_BRANCH_NAME" "$LANE_TARGET_BRANCH" >> ${JSON.stringify(hookLog)}'`,
+        hookRow(
+          `printf "pre_merge:%s:%s:%s\\n" "$LANE_HANDLE" "$LANE_BRANCH_NAME" "$LANE_TARGET_BRANCH" >> ${JSON.stringify(hookLog)}`,
+          `[IO.File]::AppendAllText(${windowsHookLog}, ('pre_merge:' + $env:LANE_HANDLE + ':' + $env:LANE_BRANCH_NAME + ':' + $env:LANE_TARGET_BRANCH + [char]10))`,
+        ),
         "pre_remove:",
-        `  - 'printf "pre_remove:%s\\n" "$LANE_HANDLE" >> ${JSON.stringify(hookLog)}'`,
+        hookRow(
+          `printf "pre_remove:%s\\n" "$LANE_HANDLE" >> ${JSON.stringify(hookLog)}`,
+          `[IO.File]::AppendAllText(${windowsHookLog}, ('pre_remove:' + $env:LANE_HANDLE + [char]10))`,
+        ),
         "",
       ].join("\n"),
     });
@@ -493,11 +508,10 @@ test("merge, rebase, and squash conflicts exit 1 with expected git states", asyn
     const r3 = await runLane(["merge", "--rebase", "feat-c1"], { cwd: repo1, rootDir: tmp });
     expect(r3.code).toBe(1);
     expect(r3.stderr).toContain("rebase");
-    const wt1GitDir = git(wt1, ["rev-parse", "--git-dir"]);
-    const resolvedWt1GitDir = wt1GitDir.startsWith("/") ? wt1GitDir : join(wt1, wt1GitDir);
+    const wt1GitDir = git(wt1, ["rev-parse", "--absolute-git-dir"]);
     const inRebase =
-      existsSync(join(resolvedWt1GitDir, "rebase-merge")) ||
-      existsSync(join(resolvedWt1GitDir, "rebase-apply"));
+      existsSync(join(wt1GitDir, "rebase-merge")) ||
+      existsSync(join(wt1GitDir, "rebase-apply"));
     expect(inRebase).toBe(true);
   });
 });
@@ -634,14 +648,14 @@ async function setupRemoteFixture(tmp, handle, branch) {
     [
       "hosts:",
       "  box:",
-      "    os: linux",
+      `    os: ${process.platform === "win32" ? "windows" : "linux"}`,
       `    projects: ${remoteProjects}`,
       "    rex: box-rex",
       "",
     ].join("\n"),
   );
 
-  const driver = createTestDriver();
+  const driver = createTestDriver({ env: GIT_ENV });
   const { ctx } = await createCtx({ cwd: realLocalRepo, rootDir: tmp, driver });
   const lane = makeLane({
     handle,
@@ -672,7 +686,7 @@ test(
       git(remoteWt, ["push", "origin", "HEAD:main"]);
 
       const res = await runLane(["merge", "rem-ok"], { cwd: localRepo, rootDir: tmp, driver });
-      expect(res.code).toBe(0);
+      expect(res.code, res.stderr).toBe(0);
       expect(res.stdout).toContain("Merging 'rem-ok' into 'main'...");
       expect(res.stdout).toContain("✓ Merged 'rem-ok'");
       expect(res.stdout).toContain("✓ Successfully merged and cleaned up 'rem-ok'");
@@ -1190,7 +1204,10 @@ test(
           "  copy:",
           "    - copied.txt",
           "pre_merge:",
-          `  - 'test -f copied.txt && printf "present" > ${JSON.stringify(markerFile)}'`,
+          hookRow(
+            `test -f copied.txt && printf "present" > ${JSON.stringify(markerFile)}`,
+            `if (Test-Path -LiteralPath 'copied.txt' -PathType Leaf) { [IO.File]::WriteAllText('${markerFile.replaceAll("'", "''")}', 'present') } else { exit 1 }`,
+          ),
           "",
         ].join("\n"),
         "add lane config",

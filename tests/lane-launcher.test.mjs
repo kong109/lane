@@ -1,17 +1,22 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
+  existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -21,6 +26,17 @@ const windows = process.platform === "win32";
 const launcherName = windows ? "lane.cmd" : "lane";
 const commandOptions = { encoding: "utf8", timeout: 10_000 };
 const tempDirs = [];
+const probeEntry = `
+  import { readFileSync } from "node:fs";
+  if (process.argv[2] === "--exit") {
+    process.exitCode = Number(process.argv[3]);
+  } else {
+    process.stdout.write(JSON.stringify({
+      argv: process.argv.slice(2),
+      stdin: readFileSync(0, "utf8"),
+    }));
+  }
+`;
 
 function makeTempDir() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "lane launcher 'test'-")));
@@ -58,17 +74,7 @@ function installFixture({ real = false } = {}) {
     cpSync(join(root, "scripts"), scripts, { recursive: true });
   } else {
     writeFileSync(join(scripts, "api.mjs"), "export const apiVersion = 1;\n");
-    writeFileSync(join(scripts, "lane.mjs"), `
-      import { readFileSync } from "node:fs";
-      if (process.argv[2] === "--exit") {
-        process.exitCode = Number(process.argv[3]);
-      } else {
-        process.stdout.write(JSON.stringify({
-          argv: process.argv.slice(2),
-          stdin: readFileSync(0, "utf8"),
-        }));
-      }
-    `);
+    writeFileSync(join(scripts, "lane.mjs"), probeEntry);
   }
   const setVersion = (version) =>
     writeFileSync(join(source, "package.json"), JSON.stringify({ name: "lane", version }));
@@ -80,8 +86,15 @@ function installFixture({ real = false } = {}) {
   return { data, launcher, setVersion, install };
 }
 
+test("the repository launchers identify themselves on the second line", () => {
+  const sh = readFileSync(join(root, "bin", "lane"), "utf8");
+  const cmd = readFileSync(join(root, "bin", "lane.cmd"), "utf8");
+  expect(sh.split("\n").slice(0, 2)).toEqual(["#!/bin/sh", "# pstack-lane-launcher"]);
+  expect(cmd.split(/\r?\n/).slice(0, 2)).toEqual(["@echo off", "rem pstack-lane-launcher"]);
+});
+
 test.skipIf(windows)("bin/lane is executable on disk and in Git", () => {
-  expect(statSync(join(root, "bin", "lane")).mode & 0o111).toBeGreaterThan(0);
+  expect(statSync(join(root, "bin", "lane")).mode & 0o111).toBe(0o111);
   const gitMode = spawnSync("git", ["-C", root, "ls-files", "-s", "bin/lane"], commandOptions);
   expect(gitMode.status).toBe(0);
   expect(gitMode.stdout).toMatch(/^100755 /);
@@ -90,6 +103,22 @@ test.skipIf(windows)("bin/lane is executable on disk and in Git", () => {
 test("the repository launcher prints the manifest version and entry path", () => {
   for (const arg of ["--version", "-V"]) {
     const result = runLauncher(join(root, "bin", launcherName), [arg]);
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe(`lane ${version} (${laneEntry})\n`);
+  }
+});
+
+test.skipIf(windows)("bin/lane finds its entry through launcher and directory symlinks", () => {
+  const dir = makeTempDir();
+  const link = join(dir, "lane");
+  const linkedBin = join(dir, "linked bin");
+  symlinkSync(relative(dir, join(root, "bin", "lane")), join(dir, "redirect"));
+  symlinkSync("redirect", link);
+  symlinkSync(join(root, "bin"), linkedBin, "dir");
+
+  for (const launcher of [link, join(linkedBin, "lane")]) {
+    const result = runLauncher(launcher, ["--version"], { cwd: dir });
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
     expect(result.stdout).toBe(`lane ${version} (${laneEntry})\n`);
@@ -114,9 +143,7 @@ test("the installed launcher stays pinned to the selected release", () => {
   expect(readFileSync(first, "utf8")).toBe(readFileSync(laneEntry, "utf8"));
 }, 15_000);
 
-test("forwards arguments and piped stdin and returns the Node exit code", () => {
-  const fixture = installFixture();
-  expect(fixture.install().status).toBe(0);
+function expectPassthrough(launcher) {
   const args = [
     "hello world",
     "single'quote",
@@ -129,11 +156,29 @@ test("forwards arguments and piped stdin and returns the Node exit code", () => 
     "",
   ];
   const stdin = "piped line 1\npiped line 2\n";
-  const result = runLauncher(fixture.launcher, args, { input: stdin });
+  const result = runLauncher(launcher, args, { input: stdin });
   expect(result.stderr).toBe("");
   expect(result.status).toBe(0);
   expect(JSON.parse(result.stdout)).toEqual({ argv: args, stdin });
-  expect(runLauncher(fixture.launcher, ["--exit", "42"]).status).toBe(42);
+  expect(runLauncher(launcher, ["--exit", "42"]).status).toBe(42);
+}
+
+test("the repository launcher forwards arguments and stdin and preserves the exit code", () => {
+  const dir = makeTempDir();
+  const bin = join(dir, "bin");
+  const scripts = join(dir, "scripts");
+  const launcher = join(bin, launcherName);
+  mkdirSync(bin);
+  mkdirSync(scripts);
+  cpSync(join(root, "bin", launcherName), launcher);
+  writeFileSync(join(scripts, "lane.mjs"), probeEntry);
+  expectPassthrough(launcher);
+}, 15_000);
+
+test("the installed launcher forwards arguments and stdin and preserves the exit code", () => {
+  const fixture = installFixture();
+  expect(fixture.install().status).toBe(0);
+  expectPassthrough(fixture.launcher);
 }, 15_000);
 
 test("the installer replaces a legacy launcher and leaves a matching rerun unchanged", () => {
@@ -146,27 +191,122 @@ test("the installer replaces a legacy launcher and leaves a matching rerun uncha
   expect(fixture.install().status).toBe(0);
   expect(runLauncher(fixture.launcher, ["--exit", "42"]).status).toBe(42);
   const contents = readFileSync(fixture.launcher, "utf8");
-  if (windows) expect(contents.split("\r\n").length).toBeGreaterThan(3);
-  else expect(statSync(fixture.launcher).mode & 0o100).toBeGreaterThan(0);
+  if (windows) {
+    expect(contents.split("\r\n").slice(0, 2)).toEqual(["@echo off", "rem pstack-lane-launcher"]);
+    expect(contents.replaceAll("\r\n", "")).not.toContain("\n");
+  } else {
+    expect(contents.split("\n").slice(0, 2)).toEqual(["#!/bin/sh", "# pstack-lane-launcher"]);
+    expect(contents).not.toContain("\r\n");
+    expect(statSync(fixture.launcher).mode & 0o777).toBe(0o755);
+  }
   const before = statSync(fixture.launcher).mtimeMs;
   expect(fixture.install().status).toBe(0);
   expect(readFileSync(fixture.launcher, "utf8")).toBe(contents);
   expect(statSync(fixture.launcher).mtimeMs).toBe(before);
 }, 15_000);
 
-test("the installer preserves another launcher until forced", () => {
+test.skipIf(windows)("the installer restores a managed launcher that lost its owner execute bit", () => {
+  const fixture = installFixture();
+  expect(fixture.install().status).toBe(0);
+  const contents = readFileSync(fixture.launcher, "utf8");
+  for (const mode of [0o644, 0o655]) {
+    chmodSync(fixture.launcher, mode);
+    expect(fixture.install().status).toBe(0);
+    expect(readFileSync(fixture.launcher, "utf8")).toBe(contents);
+    expect(statSync(fixture.launcher).mode & 0o777).toBe(0o755);
+    expect(runLauncher(fixture.launcher, ["--exit", "42"]).status).toBe(42);
+  }
+}, 15_000);
+
+test("the installer preserves unmarked launchers and markers outside the header until forced", () => {
   const fixture = installFixture();
   mkdirSync(dirname(fixture.launcher), { recursive: true });
-  const previous = "custom launcher\npstack-lane-launcher\n";
-  writeFileSync(fixture.launcher, previous);
+  const custom = windows ? "@echo off\r\nexit /b 97\r\n" : "#!/bin/sh\nexit 97\n";
+  const marker = windows ? "rem pstack-lane-launcher\r\n" : "# pstack-lane-launcher\n";
+  for (const previous of [custom, custom + marker]) {
+    writeFileSync(fixture.launcher, previous);
+    const refused = fixture.install();
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("refusing to overwrite");
+    expect(readFileSync(fixture.launcher, "utf8")).toBe(previous);
+  }
+  expect(fixture.install("--force").status).toBe(0);
+  expect(runLauncher(fixture.launcher, ["--exit", "42"]).status).toBe(42);
+}, 15_000);
+
+test("the installer refuses to follow a launcher symlink even to a managed file", () => {
+  const fixture = installFixture();
+  expect(fixture.install().status).toBe(0);
+  const target = join(dirname(fixture.launcher), "target");
+  const contents = readFileSync(fixture.launcher, "utf8");
+  cpSync(fixture.launcher, target);
+  rmSync(fixture.launcher);
+  symlinkSync("target", fixture.launcher, "file");
 
   const refused = fixture.install();
   expect(refused.status).toBe(1);
   expect(refused.stderr).toContain("refusing to overwrite");
-  expect(readFileSync(fixture.launcher, "utf8")).toBe(previous);
-  expect(fixture.install("--force").status).toBe(0);
-  expect(runLauncher(fixture.launcher, ["--exit", "42"]).status).toBe(42);
+  expect(lstatSync(fixture.launcher).isSymbolicLink()).toBe(true);
+  expect(readlinkSync(fixture.launcher)).toBe("target");
+  expect(readFileSync(target, "utf8")).toBe(contents);
+});
+
+test("reinstalling restores missing runtime modules before reporting success", () => {
+  const fixture = installFixture({ real: true });
+  const scripts = join(fixture.data, "lane", `v${version}`, "scripts");
+  const cli = join(scripts, "lib", "cli.mjs");
+  const cliContents = readFileSync(join(root, "scripts", "lib", "cli.mjs"), "utf8");
+  expect(fixture.install().status).toBe(0);
+  rmSync(cli);
+  const broken = runLauncher(fixture.launcher, ["--version"]);
+  expect(broken.status).toBe(1);
+  expect(broken.stderr).toContain("ERR_MODULE_NOT_FOUND");
+  expect(fixture.install().status).toBe(0);
+  const repaired = runLauncher(fixture.launcher, ["--version"]);
+  expect(repaired.status).toBe(0);
+  expect(repaired.stderr).toBe("");
+  expect(repaired.stdout).toBe(`lane ${version} (${join(scripts, "lane.mjs")})\n`);
+  expect(readFileSync(cli, "utf8")).toBe(cliContents);
 }, 15_000);
+
+test("the installer preserves conflicting files and leaves missing files alone on refusal", () => {
+  const fixture = installFixture();
+  expect(fixture.install().status).toBe(0);
+  const release = join(fixture.data, "lane", `v${version}`);
+  const api = join(release, "scripts", "api.mjs");
+  const entry = join(release, "scripts", "lane.mjs");
+  const conflict = "a modified file\n";
+  writeFileSync(api, conflict);
+  rmSync(entry);
+  const refused = fixture.install();
+  expect(refused.status).toBe(1);
+  expect(refused.stderr).toContain("installed lane release differs from the archive");
+  expect(readFileSync(api, "utf8")).toBe(conflict);
+  expect(existsSync(entry)).toBe(false);
+});
+
+test("the installer refuses an extra command module without altering it", () => {
+  const fixture = installFixture({ real: true });
+  expect(fixture.install().status).toBe(0);
+  const extra = join(fixture.data, "lane", `v${version}`, "scripts", "lib", "commands", "stale.mjs");
+  const contents = "invalid JavaScript\n";
+  writeFileSync(extra, contents);
+  expect(runLauncher(fixture.launcher, ["--help"]).status).toBe(1);
+  const refused = fixture.install();
+  expect(refused.status).toBe(1);
+  expect(refused.stderr).toContain("unexpected installed lane release entry");
+  expect(refused.stderr).toContain(extra);
+  expect(readFileSync(extra, "utf8")).toBe(contents);
+});
+
+test("the installer rejects a requested tag that disagrees with the archive version", () => {
+  const fixture = installFixture();
+  const rejected = fixture.install("v9.9.9");
+  expect(rejected.status).toBe(1);
+  expect(rejected.stderr).toContain(`tag v9.9.9 does not match archive version v${version}`);
+  expect(existsSync(join(fixture.data, "lane", "v9.9.9"))).toBe(false);
+  expect(existsSync(fixture.launcher)).toBe(false);
+});
 
 test.skipIf(windows)("the launcher and installer explain a missing Node in one line", () => {
   const home = makeTempDir();

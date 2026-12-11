@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, realpathSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, delimiter, join } from "node:path";
 
 import { defaultContext, shellArgvFor } from "../scripts/lib/context.mjs";
 import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
@@ -81,6 +81,7 @@ import {
   writePointer,
   writeSent,
 } from "../scripts/lib/lanes.mjs";
+import { writeExecutableFixture } from "./helpers/executable-fixture.mjs";
 
 const REMOTE_READ_SCRIPT =
   'const fs=require("node:fs");try{process.stdout.write(fs.readFileSync(process.argv[1],"utf8"))}catch(e){if(e&&e.code==="ENOENT")process.exit(44);process.stderr.write(String(e&&e.message||e));process.exit(1)}';
@@ -2549,22 +2550,19 @@ describe("lanes.mjs", () => {
     // Finding #2: cloneIfMissing handles large (>100 KiB) clone output without pipe truncation or ENOBUFS
     const noisyBin = join(tmp, "noisy-bin");
     await mkdir(noisyBin, { recursive: true });
-    const realGit = (await local.exec(["which", "git"])).stdout.trim();
-    const noisyGit = join(noisyBin, "git");
-    await writeFile(
-      noisyGit,
-      [
-        "#!/bin/sh",
-        'if [ "$1" = "clone" ]; then',
-        `  "${process.execPath}" -e 'process.stderr.write("x".repeat(120 * 1024) + "\\n")'`,
-        "fi",
-        `exec "${realGit}" "$@"`,
-      ].join("\n"),
-      { mode: 0o755 },
-    );
+    const realGit = Bun.which("git");
+    expect(realGit).not.toBeNull();
+    await writeExecutableFixture(noisyBin, "git", `
+const { spawnSync } = require("node:child_process");
+const { writeFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+if (args[0] === "clone") writeFileSync(2, "x".repeat(120 * 1024) + "\\n");
+const result = spawnSync(${JSON.stringify(realGit)}, args, { stdio: "inherit" });
+process.exit(result.status ?? 1);
+`);
     const noisyIo = defaultContext({
       cwd: tmp,
-      env: { ...process.env, PATH: `${noisyBin}:${process.env.PATH}` },
+      env: { ...process.env, PATH: [noisyBin, process.env.PATH].join(delimiter) },
     }).local;
     const noisyTarget = join(tmp, "noisy-clone");
     await cloneIfMissing(noisyIo, { path: noisyTarget, project: "example-org/noisy", url: bare });
@@ -2593,8 +2591,33 @@ describe("lanes.mjs", () => {
   test("cloneIfMissing picks GitHub clone URL form from host gh git_protocol, keeps other forges and existing clones, and reports protocol on failure", async () => {
     const local = defaultContext().local;
     const { bare, root: tmp } = await setupBareAndTwoClones(local);
-    const realGit = (await local.exec(["which", "git"])).stdout.trim();
+    const realGit = Bun.which("git");
+    expect(realGit).not.toBeNull();
     const realNode = process.execPath;
+
+    const fixtureDir = join(tmp, "fixture-executables");
+    await mkdir(fixtureDir);
+    const ghShim = await writeExecutableFixture(fixtureDir, "gh", `
+const expected = ["config", "get", "git_protocol", "-h", "github.com"];
+const args = process.argv.slice(2);
+if (args.length !== expected.length || !expected.every((value, index) => args[index] === value)) process.exit(1);
+process.stdout.write(process.env.LANE_TEST_GIT_PROTOCOL + "\\n");
+`);
+    const gitShim = await writeExecutableFixture(fixtureDir, "git", `
+const { spawnSync } = require("node:child_process");
+const { appendFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+if (args[0] === "clone") {
+  appendFileSync(process.env.LANE_TEST_GIT_LOG, args[1] + "\\n");
+  if (process.env.LANE_TEST_GIT_FAIL === "1") {
+    process.stderr.write("remote: simulated clone failure\\n");
+    process.exit(128);
+  }
+  args[1] = ${JSON.stringify(bare)};
+}
+const result = spawnSync(${JSON.stringify(realGit)}, args, { stdio: "inherit" });
+process.exit(result.status ?? 1);
+`);
 
     /**
      * @param {{ ghOutput?: string | null, failClone?: boolean }} opts
@@ -2603,44 +2626,13 @@ describe("lanes.mjs", () => {
       const binDir = join(tmp, `bin-${Math.random().toString(36).slice(2, 10)}`);
       const logFile = join(binDir, "clone-urls.log");
       await mkdir(binDir, { recursive: true });
-      await symlink(realNode, join(binDir, "node"));
-
-      const gitShim = join(binDir, "git");
-      await writeFile(
-        gitShim,
-        [
-          "#!/bin/sh",
-          'if [ "$1" = "clone" ]; then',
-          `  printf '%s\\n' "$2" >> "${logFile}"`,
-          opts.failClone
-            ? '  printf "remote: simulated clone failure\\n" >&2; exit 128'
-            : `  shift 2; exec "${realGit}" clone "${bare}" "$@"`,
-          "fi",
-          `exec "${realGit}" "$@"`,
-        ].join("\n"),
-        { mode: 0o755 },
-      );
-
+      await link(gitShim, join(binDir, basename(gitShim)));
       if (opts.ghOutput !== null && opts.ghOutput !== undefined) {
-        const ghShim = join(binDir, "gh");
-        await writeFile(
-          ghShim,
-          [
-            "#!/bin/sh",
-            'if [ "$1" = "config" ] && [ "$2" = "get" ] && [ "$3" = "git_protocol" ] && [ "$4" = "-h" ] && [ "$5" = "github.com" ]; then',
-            `  printf '%s\\n' "${opts.ghOutput}"`,
-            "  exit 0",
-            "fi",
-            "exit 1",
-          ].join("\n"),
-          { mode: 0o755 },
-        );
+        await link(ghShim, join(binDir, basename(ghShim)));
       }
 
       const driver = createTestDriver({ id: "rex" });
       const baseIo = ioFromTestDriver(driver, "remote-host");
-      const envPath = `${binDir}:/usr/bin:/bin`;
-      const isolatedPath = opts.ghOutput === null ? binDir : envPath;
       return {
         logFile,
         io: {
@@ -2649,7 +2641,13 @@ describe("lanes.mjs", () => {
             const resolved = argv[0] === "node" ? realNode : argv[0];
             return baseIo.exec([resolved, ...argv.slice(1)], {
               ...execOpts,
-              env: { ...(execOpts.env ?? {}), PATH: isolatedPath },
+              env: {
+                ...(execOpts.env ?? {}),
+                PATH: binDir,
+                LANE_TEST_GIT_LOG: logFile,
+                LANE_TEST_GIT_PROTOCOL: opts.ghOutput ?? "",
+                LANE_TEST_GIT_FAIL: opts.failClone ? "1" : "0",
+              },
             });
           },
         },
@@ -2811,26 +2809,14 @@ describe("lanes.mjs", () => {
 
     const missingGitBin = join(tmp, "missing-git-with-gh");
     await mkdir(missingGitBin, { recursive: true });
-    await symlink(realNode, join(missingGitBin, "node"));
-    await writeFile(
-      join(missingGitBin, "gh"),
-      [
-        "#!/bin/sh",
-        'if [ "$1" = "config" ] && [ "$2" = "get" ] && [ "$3" = "git_protocol" ] && [ "$4" = "-h" ] && [ "$5" = "github.com" ]; then',
-        '  printf "https\\n"',
-        "  exit 0",
-        "fi",
-        "exit 1",
-      ].join("\n"),
-      { mode: 0o755 },
-    );
+    await link(ghShim, join(missingGitBin, basename(ghShim)));
     const missingGitIo = {
       ...local,
       exec(argv, execOpts = {}) {
         const resolved = argv[0] === "node" ? realNode : argv[0];
         return local.exec([resolved, ...argv.slice(1)], {
           ...execOpts,
-          env: { ...(execOpts.env ?? {}), PATH: missingGitBin },
+          env: { ...(execOpts.env ?? {}), PATH: missingGitBin, LANE_TEST_GIT_PROTOCOL: "https" },
         });
       },
     };

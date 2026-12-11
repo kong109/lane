@@ -103,35 +103,29 @@ jobs:
         shell: pwsh
         env:
           TEST_SHARD: ${{ matrix.shard }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
-          $excludedSuites = @(
-              'lane-add.test.mjs',
-              'lane-driver-herdr.test.mjs',
-              'lane-driver-tuios.test.mjs',
-              'lane-init.test.mjs',
-              'lane-lib-agents.test.mjs',
-              'lane-lib-config.test.mjs',
-              'lane-lib-git.test.mjs',
-              'lane-lib-homecoming.test.mjs',
-              'lane-lib-hooks.test.mjs',
-              'lane-lib-teardown.test.mjs',
-              'lane-merge.test.mjs',
-              'lane-open.test.mjs',
-              'lane-probe-rex.test.mjs',
-              'lane-remote.test.mjs',
-              'lane-remove.test.mjs',
-              'lane-rename.test.mjs',
-              'lane-resurrect.test.mjs',
-              'lane-scaffold.test.mjs',
-              'lane-status.test.mjs',
-              'lane-wait.test.mjs',
-              'lane-worktrees.test.mjs'
+          # Bun matches the describe and test titles joined by spaces.
+          $excludedCases = @(
+              # Both socket-backed stdin cases emitted the unexpanded branch on Windows.
+              'lane add reads socket-backed piped stdin for --foreach when spawned via child_process',
+              'lane add waits for EOF on slow socket-backed piped stdin',
+              # Herdr returned no worker frame for the missing executable.
+              'Herdr driver remote exec & remote put via reusable helper pane worker transfers oversized requests, spilled output, and atomic puts end-to-end',
+              # The tuios timer fixture uses a Unix socket and an extensionless shell script.
+              'tuios driver fake-transport unit tests (all 19 methods, local & remote) default transport socket and cli timeout timers clear cleanly without holding Node open',
+              # Windows exclusive creation follows this dangling configuration symlink.
+              'lane init refuses to overwrite an existing symlink at .lane.yaml',
+              # Windows resolves the parent segment lexically across these junctions.
+              '12. Boundary behavior (mock Io, defaultsRoot, audit W8 deferral) resolves relative --config through symlinks before ''..'' and rejects missing targets without lexical fallback',
+              'lane worktrees --keep and --no-keep resolve link/../wt physically on remote hosts without mutating sibling worktree',
+              # A Windows child process cannot handle POSIX SIGTERM cleanup.
+              'Round 2 verification regressions SIGTERM mid-run kills created probe sessions in cleanup before exiting with 143'
           )
-          $files = @(Get-ChildItem -Path tests -File -Recurse -Filter '*.test.mjs' |
-              Where-Object { $_.Name -notin $excludedSuites } |
-              Sort-Object FullName |
-              ForEach-Object { $_.FullName })
-          bun test --timeout 30000 "--shard=$env:TEST_SHARD" @files
+          $alternatives = ($excludedCases | ForEach-Object { [regex]::Escape($_) }) -join '|'
+          $pattern = '^(?!(?:' + $alternatives + ')$)'
+          bun test --timeout 30000 "--shard=$env:TEST_SHARD" "--test-name-pattern=$pattern" tests/
 
   lint:
     name: Shell, workflow, and Markdown lint

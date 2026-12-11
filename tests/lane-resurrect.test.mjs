@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { main } from "../scripts/lib/cli.mjs";
-import { defaultContext } from "../scripts/lib/context.mjs";
+import { defaultContext, shellArgvFor } from "../scripts/lib/context.mjs";
 import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
 import { LaneError } from "../scripts/lib/errors.mjs";
 import {
@@ -55,18 +55,19 @@ async function withTempDir(fn) {
 async function initRepo(repoDir, files = {}) {
   await mkdir(repoDir, { recursive: true });
   git(repoDir, ["init", "-b", "main"]);
+  git(repoDir, ["config", "core.autocrlf", "false"]);
   await writeRelFile(repoDir, "README.md", "hello\n");
   for (const [relPath, content] of Object.entries(files)) {
     await writeRelFile(repoDir, relPath, content);
   }
   git(repoDir, ["add", "."]);
   git(repoDir, ["commit", "-m", "init"]);
-  return realpath(repoDir);
+  return git(repoDir, ["rev-parse", "--show-toplevel"]);
 }
 
 async function addWorktree(repoDir, wtDir, branch) {
   git(repoDir, ["worktree", "add", "-b", branch, wtDir]);
-  return realpath(wtDir);
+  return git(wtDir, ["rev-parse", "--show-toplevel"]);
 }
 
 function makeLane(overrides) {
@@ -607,7 +608,8 @@ test("restores remote lane in current project with handle@host label, focus: fal
     expect(call.opts.focus).toBe(false);
     expect(call.opts.group).toBeUndefined();
     expect(call.opts.mode).toBe("session");
-    expect(call.opts.windows[0].panes[0].run).toContain("--continue");
+    const pane = call.opts.windows[0].panes[0];
+    expect(env.ctx.local.os === "windows" ? pane.argv : pane.run).toContain("--continue");
 
     const updated = await readLane(env.ctx.local, remoteWt);
     expect(updated.session).toBe(call.session);
@@ -645,7 +647,7 @@ test("uses monorepo relDir as cwd when directory exists and falls back to worktr
     const code = await main(["resurrect"], env.ctx);
     expect(code).toBe(0);
     expect(env.driver.calls.open).toHaveLength(2);
-    expect(env.driver.calls.open[0].opts.cwd).toBe(join(wtWithDir, "backend"));
+    expect(env.driver.calls.open[0].opts.cwd).toBe(posix.join(wtWithDir, "backend"));
     expect(env.driver.calls.open[1].opts.cwd).toBe(wtNoDir);
   });
 });
@@ -918,7 +920,7 @@ test("remote preapprove in resurrect does not leak controller HOME or CLAUDE_CON
     const remoteDriver = createTestDriver({
       id: "rex",
       epoch: "remote-boot-2",
-      env: { ...process.env, HOME: remoteHome, CLAUDE_CONFIG_DIR: "" },
+      env: { ...process.env, HOME: remoteHome, USERPROFILE: remoteHome, CLAUDE_CONFIG_DIR: "" },
     });
     const env = await makeTestEnv(tmp, {
       cwd: localRepo,
@@ -926,12 +928,13 @@ test("remote preapprove in resurrect does not leak controller HOME or CLAUDE_CON
       hostName: async (host) => (host === "box" ? "rex-box" : null),
       ioFor: async (host) => {
         if (host === "box") {
+          const os = env.ctx.local.os;
           return {
-            os: "linux",
+            os,
             exec: (argv, opts) => remoteDriver.exec("rex-box", argv, opts),
             put: (localPath, hostPath) => remoteDriver.put("rex-box", localPath, hostPath),
             read: env.ctx.local.read,
-            shellArgv: (text) => ["sh", "-c", text],
+            shellArgv: (text) => shellArgvFor(os, text),
           };
         }
         return env.ctx.local;

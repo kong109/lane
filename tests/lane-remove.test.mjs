@@ -32,6 +32,13 @@ const GIT_ENV = {
   GIT_COMMITTER_EMAIL: "lane-test@example.com",
 };
 
+function hookWritingHandle(file, prefix = "") {
+  const command = process.platform === "win32"
+    ? `[IO.File]::WriteAllText('${file.replaceAll("'", "''")}', ('${prefix}' + $env:LANE_HANDLE))`
+    : `printf '${prefix}%s' "$LANE_HANDLE" > '${file.replaceAll("'", "'\\''")}'`;
+  return `  - ${JSON.stringify(command)}`;
+}
+
 function git(cwd, args) {
   const res = spawnSync("git", args, {
     cwd,
@@ -342,7 +349,7 @@ test("removes untracked worktree (no lane.json) and runs pre_remove hooks", asyn
   await withTempDir(async (tmp) => {
     const marker = join(tmp, "pre-remove-ran.txt");
     const repo = await initRepo(join(tmp, "main-repo"), {
-      ".lane.yaml": `pre_remove:\n  - printf '%s' "$LANE_HANDLE" > "${marker}"\n`,
+      ".lane.yaml": `pre_remove:\n${hookWritingHandle(marker)}\n`,
     });
     const wt = await addWorktree(repo, join(tmp, "hand-made-wt"), "hand-made");
 
@@ -1482,8 +1489,11 @@ test("explicit empty string target refuses not-found and leaves current worktree
 
 test("bulk --all --force reports per-worktree pre_remove hook failure and exits 0 matching Workrex", async () => {
   await withTempDir(async (tmp) => {
+    const hook = process.platform === "win32"
+      ? "if ($env:LANE_HANDLE -eq 'hook-fail') { exit 1 }"
+      : '[ "$LANE_HANDLE" != "hook-fail" ]';
     const repo = await initRepo(join(tmp, "main-repo"), {
-      ".lane.yaml": 'pre_remove:\n  - \'[ "$LANE_HANDLE" != "hook-fail" ]\'\n',
+      ".lane.yaml": `pre_remove:\n  - ${JSON.stringify(hook)}\n`,
     });
     const wtFail = await addWorktree(repo, join(tmp, "main-repo__worktrees", "hook-fail"), "hook-fail");
     const wtOk = await addWorktree(repo, join(tmp, "main-repo__worktrees", "hook-ok"), "hook-ok");
@@ -1568,7 +1578,7 @@ test("cross-repo config loads from target worktree for bare repos and branch-loc
     await writeRelFile(
       seed,
       ".lane.yaml",
-      `main_branch: trunk\npre_remove:\n  - 'printf "%s" "$LANE_HANDLE" > "${hookMarkerBare}"'\n`,
+      `main_branch: trunk\npre_remove:\n${hookWritingHandle(hookMarkerBare)}\n`,
     );
     git(seed, ["add", "."]);
     git(seed, ["commit", "-m", "init trunk"]);
@@ -1623,7 +1633,7 @@ test("cross-repo config loads from target worktree for bare repos and branch-loc
     await commitFile(
       wtBranch,
       ".lane.yaml",
-      `pre_remove:\n  - 'printf "%s" "$LANE_HANDLE" > "${hookMarkerBranch}"'\n`,
+      `pre_remove:\n${hookWritingHandle(hookMarkerBranch)}\n`,
       "branch-local config",
     );
     const setupBranch = await makeContext({ cwd: repoBranch, rootDir: tmp });
@@ -1840,14 +1850,14 @@ for (const row of TARGET_CONTEXT_ROWS) {
         ".lane.yaml": [
           "confirm_unmerged_removal: true",
           "pre_remove:",
-          `  - 'printf "caller:%s" "$LANE_HANDLE" > "${callerHookLog}"'`,
+          hookWritingHandle(callerHookLog, "caller:"),
           "",
         ].join("\n"),
         "packages/app/.lane.yaml": [
           "main_branch: develop",
           "confirm_unmerged_removal: false",
           "pre_remove:",
-          `  - 'printf "subdir:%s" "$LANE_HANDLE" > "${subdirHookLog}"'`,
+          hookWritingHandle(subdirHookLog, "subdir:"),
           "",
         ].join("\n"),
       });
@@ -1858,7 +1868,7 @@ for (const row of TARGET_CONTEXT_ROWS) {
           "main_branch: trunk",
           "confirm_unmerged_removal: true",
           "pre_remove:",
-          `  - 'printf "target:%s" "$LANE_HANDLE" > "${targetHookLog}"'`,
+          hookWritingHandle(targetHookLog, "target:"),
           "",
         ].join("\n"),
       });
@@ -1891,7 +1901,7 @@ for (const row of TARGET_CONTEXT_ROWS) {
         await commitFile(
           wt,
           ".lane.yaml",
-          `pre_remove:\n  - 'printf "target:%s" "$LANE_HANDLE" > "${targetHookLog}"'\n`,
+          `pre_remove:\n${hookWritingHandle(targetHookLog, "target:")}\n`,
           "branch-local hook",
         );
         await registerLocal(repoA, projA, "hooky", wt, "hooky");
@@ -2909,7 +2919,7 @@ describe("remote teardown commit IDs", () => {
 
       expect(result.code).toBe(1);
       expect(result.stderr).toContain(`'${lane.branch}'`);
-      expect(result.stderr).toContain(otherWorktree);
+      expect(result.stderr).toContain(git(otherWorktree, ["rev-parse", "--show-toplevel"]));
       expect(existsSync(hostWorktree)).toBe(false);
       expect(git(otherWorktree, ["rev-parse", "HEAD"])).toBe(tip);
       expect(git(hostRepo, ["rev-parse", `refs/heads/${lane.branch}`])).toBe(tip);

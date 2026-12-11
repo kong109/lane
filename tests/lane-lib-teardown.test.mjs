@@ -12,7 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 
 import { main, parseArgs } from "../scripts/lib/cli.mjs";
 import { command as teardownCommand } from "../scripts/lib/commands/_teardown.mjs";
@@ -49,6 +49,7 @@ import {
   runDeferredTeardown,
 } from "../scripts/lib/teardown.mjs";
 import { preapprove } from "../scripts/lib/trust.mjs";
+import { writeExecutableFixture } from "./helpers/executable-fixture.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -170,12 +171,18 @@ function cleanEnv(extra = {}) {
       k !== "XDG_CONFIG_HOME" &&
       k !== "XDG_STATE_HOME" &&
       k !== "CLAUDE_CONFIG_DIR" &&
-      k !== "CODEX_HOME"
+      k !== "CODEX_HOME" &&
+      k !== "GROK_HOME"
     ) {
       out[k] = v;
     }
   }
+  if (extra.HOME !== undefined) out.USERPROFILE = extra.HOME;
   return { ...out, ...extra };
+}
+
+function quoteHookArg(arg) {
+  return `'${arg.replaceAll("'", process.platform === "win32" ? "''" : "'\\''")}'`;
 }
 
 async function runGit(io, cwd, args) {
@@ -641,9 +648,9 @@ describe("removeLane: local teardown, call order, convergence, and safety", () =
     const museTrustPath = join(customXdg, "muse", "trust.json");
     const agyTrustPath = join(home, ".gemini", "antigravity-cli", "settings.json");
     const claudeTrustPath = join(home, ".claude.json");
-    expect(await readFile(museTrustPath, "utf8")).toContain(wtPath);
-    expect(await readFile(agyTrustPath, "utf8")).toContain(wtPath);
-    expect(await readFile(claudeTrustPath, "utf8")).toContain(repoDir);
+    expect(await readFile(museTrustPath, "utf8")).toContain(JSON.stringify(wtPath).slice(1, -1));
+    expect(await readFile(agyTrustPath, "utf8")).toContain(JSON.stringify(wtPath).slice(1, -1));
+    expect(await readFile(claudeTrustPath, "utf8")).toContain(JSON.stringify(repoDir).slice(1, -1));
 
     const driver = createTestDriver();
     const agentRef = await driver.open(null, {
@@ -673,6 +680,15 @@ describe("removeLane: local teardown, call order, convergence, and safety", () =
     await writeLane(io, lane);
 
     const hookDumpPath = join(base, "hook-dump.json");
+    const hookScript = join(base, "dump-hook-env.cjs");
+    await writeFile(hookScript, `
+require("node:fs").writeFileSync(process.argv[2], JSON.stringify({
+  cwd: process.cwd(),
+  handle: process.env.LANE_HANDLE,
+  wt: process.env.LANE_WORKTREE_PATH,
+  root: process.env.LANE_PROJECT_ROOT,
+}));
+`);
     const config = makeBaseConfig({
       agents: {
         "custom-muse": {
@@ -683,9 +699,7 @@ describe("removeLane: local teardown, call order, convergence, and safety", () =
         },
       },
       hooks: {
-        pre_remove: [
-          `node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ cwd: process.cwd(), handle: process.env.LANE_HANDLE, wt: process.env.LANE_WORKTREE_PATH, root: process.env.LANE_PROJECT_ROOT }))' '${hookDumpPath}'`,
-        ],
+        pre_remove: [`node ${quoteHookArg(hookScript)} ${quoteHookArg(hookDumpPath)}`],
       },
     });
 
@@ -727,9 +741,9 @@ describe("removeLane: local teardown, call order, convergence, and safety", () =
     expect(hookDump.wt).toBe(wtPath);
     expect(hookDump.root).toBe(repoDir);
 
-    expect(await readFile(museTrustPath, "utf8")).not.toContain(wtPath);
-    expect(await readFile(agyTrustPath, "utf8")).not.toContain(wtPath);
-    expect(await readFile(claudeTrustPath, "utf8")).toContain(repoDir);
+    expect(await readFile(museTrustPath, "utf8")).not.toContain(JSON.stringify(wtPath).slice(1, -1));
+    expect(await readFile(agyTrustPath, "utf8")).not.toContain(JSON.stringify(wtPath).slice(1, -1));
+    expect(await readFile(claudeTrustPath, "utf8")).toContain(JSON.stringify(repoDir).slice(1, -1));
 
     expect(existsSync(wtPath)).toBe(false);
     expect(gitCalls.some((argv) => argv.includes("worktree") && argv.includes("remove"))).toBe(false);
@@ -777,9 +791,12 @@ describe("removeLane: local teardown, call order, convergence, and safety", () =
     await writeLane(io, lane);
 
     const hookMarker = join(base, "hook-ran");
+    const hook = io.os === "windows"
+      ? `[IO.File]::WriteAllText(${quoteHookArg(hookMarker)}, '')`
+      : `touch ${quoteHookArg(hookMarker)}`;
     const config = makeBaseConfig({
       hooks: {
-        pre_remove: [`touch '${hookMarker}'`],
+        pre_remove: [hook],
       },
     });
 
@@ -790,7 +807,7 @@ describe("removeLane: local teardown, call order, convergence, and safety", () =
     const spyLocal = {
       ...baseCtx.ctx.local,
       async exec(argv, opts) {
-        if (argv[0] === "bash" && argv[2]?.includes(hookMarker)) {
+        if (argv.at(-1) === hook) {
           steps.push("pre_remove.hook");
         } else if (
           argv[1] === "-e" &&
@@ -1125,9 +1142,9 @@ describe("removeLane: local teardown, call order, convergence, and safety", () =
     const stateFile = join(base, "shim-state.json");
     await mkdir(shimDir, { recursive: true });
     await writeFile(stateFile, JSON.stringify({ removeCalls: 0 }));
-    const realGit = (await io.exec(["which", "git"], {})).stdout.trim();
-    const shimPath = join(shimDir, "git");
-    await writeFile(shimPath, `#!/usr/bin/env node
+    const realGit = Bun.which("git");
+    expect(realGit).not.toBeNull();
+    await writeExecutableFixture(shimDir, "git", `
 const fs = require("node:fs");
 const { spawnSync } = require("node:child_process");
 const args = process.argv.slice(2);
@@ -1143,9 +1160,9 @@ if (args.includes("worktree") && args.includes("remove")) {
 }
 const res = spawnSync(${JSON.stringify(realGit)}, args, { stdio: "inherit" });
 process.exit(res.status ?? 1);
-`, { mode: 0o755 });
+`);
     const driver = createTestDriver({
-      env: cleanEnv({ HOME: home, USERPROFILE: home, PATH: `${shimDir}:${process.env.PATH || ""}` }),
+      env: cleanEnv({ HOME: home, USERPROFILE: home, PATH: [shimDir, process.env.PATH].join(delimiter) }),
     });
     const config = makeBaseConfig({
       hosts: { remote: { os: "windows", projects, tuios: "remote" } },
@@ -1245,9 +1262,9 @@ process.exit(res.status ?? 1);
     const stateFile = join(base, "shim-state.json");
     await mkdir(shimDir, { recursive: true });
     await writeFile(stateFile, JSON.stringify({ removeCalls: 0, pruneCalls: 0 }));
-    const realGit = (await io.exec(["which", "git"], {})).stdout.trim();
-    const shimPath = join(shimDir, "git");
-    await writeFile(shimPath, `#!/usr/bin/env node
+    const realGit = Bun.which("git");
+    expect(realGit).not.toBeNull();
+    await writeExecutableFixture(shimDir, "git", `
 const fs = require("node:fs");
 const { spawnSync } = require("node:child_process");
 const args = process.argv.slice(2);
@@ -1270,9 +1287,9 @@ if (args.includes("worktree") && args.includes("prune")) {
 }
 const res = spawnSync(${JSON.stringify(realGit)}, args, { stdio: "inherit" });
 process.exit(res.status ?? 1);
-`, { mode: 0o755 });
+`);
     const driver = createTestDriver({
-      env: cleanEnv({ HOME: home, USERPROFILE: home, PATH: `${shimDir}:${process.env.PATH || ""}` }),
+      env: cleanEnv({ HOME: home, USERPROFILE: home, PATH: [shimDir, process.env.PATH].join(delimiter) }),
     });
     const config = makeBaseConfig({
       hosts: { remote: { os: "windows", projects, tuios: "remote" } },
@@ -1302,9 +1319,9 @@ process.exit(res.status ?? 1);
     const stateFile = join(base, "shim-state.json");
     await mkdir(shimDir, { recursive: true });
     await writeFile(stateFile, JSON.stringify({ removeCalls: 0, branchCalls: 0 }));
-    const realGit = (await io.exec(["which", "git"], {})).stdout.trim();
-    const shimPath = join(shimDir, "git");
-    await writeFile(shimPath, `#!/usr/bin/env node
+    const realGit = Bun.which("git");
+    expect(realGit).not.toBeNull();
+    await writeExecutableFixture(shimDir, "git", `
 const fs = require("node:fs");
 const { spawnSync } = require("node:child_process");
 const args = process.argv.slice(2);
@@ -1324,9 +1341,9 @@ if (args.includes("branch") && args.includes("-D")) {
 }
 const res = spawnSync(${JSON.stringify(realGit)}, args, { stdio: "inherit" });
 process.exit(res.status ?? 1);
-`, { mode: 0o755 });
+`);
     const driver = createTestDriver({
-      env: cleanEnv({ HOME: home, USERPROFILE: home, PATH: `${shimDir}:${process.env.PATH || ""}` }),
+      env: cleanEnv({ HOME: home, USERPROFILE: home, PATH: [shimDir, process.env.PATH].join(delimiter) }),
     });
     const config = makeBaseConfig({
       hosts: { remote: { os: "windows", projects, tuios: "remote" } },
@@ -1539,10 +1556,13 @@ process.exit(res.status ?? 1);
 
     await preapprove(io, { kind: "agy", repo: repoDir, worktree: wtPath, env: cleanEnv({ HOME: home }) });
     const hookFile = join(base, "plain-hook.txt");
+    const hook = io.os === "windows"
+      ? `[IO.File]::WriteAllText(${quoteHookArg(hookFile)}, $env:LANE_HANDLE)`
+      : `printf '%s' "$LANE_HANDLE" > ${quoteHookArg(hookFile)}`;
 
     const driver = createTestDriver();
     const config = makeBaseConfig({
-      hooks: { pre_remove: [`printf '%s' "$LANE_HANDLE" > '${hookFile}'`] },
+      hooks: { pre_remove: [hook] },
     });
     const { ctx } = makeTestContext({ cwd: repoDir, home, driver, config });
 
@@ -1553,7 +1573,7 @@ process.exit(res.status ?? 1);
     );
 
     expect(await readFile(hookFile, "utf8")).toBe("plain-wt");
-    expect(await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")).not.toContain(wtPath);
+    expect(await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")).not.toContain(JSON.stringify(wtPath).slice(1, -1));
     expect(existsSync(wtPath)).toBe(false);
     expect(await localBranchExists(io, repoDir, "plain-wt")).toBe(false);
   });
@@ -1636,7 +1656,9 @@ process.exit(res.status ?? 1);
       headless: true,
     });
     const failCfg = makeBaseConfig({
-      hooks: { pre_remove: ["echo hook-failed >&2; exit 1"] },
+      hooks: { pre_remove: [io.os === "windows"
+        ? "[Console]::Error.WriteLine('hook-failed'); exit 1"
+        : "echo hook-failed >&2; exit 1"] },
     });
     const { ctx: failCtx } = makeTestContext({ cwd: repoDir, home, driver, config: failCfg });
     await writePointer(failCtx, failLane);
@@ -1651,7 +1673,7 @@ process.exit(res.status ?? 1);
     expect(existsSync(failWt)).toBe(true);
     expect(await localBranchExists(io, repoDir, "feat-fail-hook")).toBe(true);
     expect((await listPointers(failCtx)).length).toBe(1);
-    expect(await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")).toContain(failWt);
+    expect(await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")).toContain(JSON.stringify(failWt).slice(1, -1));
 
     await removeLane(
       failCtx,
@@ -2559,9 +2581,12 @@ describe("deferred teardown (caller inside lane window and _teardown command)", 
 
     const recordFile1 = join(base, "recorded-1.json");
     const hookFile1 = join(base, "hook-1.txt");
+    const hook = io.os === "windows"
+      ? `[IO.File]::WriteAllText(${quoteHookArg(hookFile1)}, ('ran' + [char]10))`
+      : `echo ran > ${quoteHookArg(hookFile1)}`;
     const cfg1 = makeBaseConfig({
       layout: { mode: "session", defaultSession: "default-main" },
-      hooks: { pre_remove: [`echo ran > '${hookFile1}'`] },
+      hooks: { pre_remove: [hook] },
     });
     const { ctx: ctx1 } = makeTestContext({
       cwd: repoDir,
@@ -2602,7 +2627,7 @@ describe("deferred teardown (caller inside lane window and _teardown command)", 
     expect(existsSync(wt1)).toBe(false);
     expect(await localBranchExists(io, repoDir, "feat-self-agent")).toBe(false);
     expect(await listPointers(ctx1)).toEqual([]);
-    expect(await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")).not.toContain(wt1);
+    expect(await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")).not.toContain(JSON.stringify(wt1).slice(1, -1));
 
     const wt2 = await createWorktreeFixture(io, repoDir, "feat-self-extra");
     const driver2 = createTestDriver();
@@ -3171,7 +3196,7 @@ describe("round 2 regression coverage", () => {
       env: cleanEnv({ HOME: home, XDG_CONFIG_HOME: customXdg }),
     });
     const museTrustPath = join(customXdg, "muse", "trust.json");
-    expect(await readFile(museTrustPath, "utf8")).toContain(wt);
+    expect(await readFile(museTrustPath, "utf8")).toContain(JSON.stringify(wt).slice(1, -1));
 
     const recorderScript = join(base, "record-secret-check.mjs");
     const recordFile = join(base, "secret-argv.json");
@@ -3234,7 +3259,7 @@ describe("round 2 regression coverage", () => {
 
     const fastArgv = capturedArgv.map((a) => (a.startsWith("--delay-ms=") ? "--delay-ms=0" : a));
     expect(await main(fastArgv, ctx)).toBe(0);
-    expect(await readFile(museTrustPath, "utf8")).not.toContain(wt);
+    expect(await readFile(museTrustPath, "utf8")).not.toContain(JSON.stringify(wt).slice(1, -1));
     expect(existsSync(wt)).toBe(false);
   });
 
@@ -3319,7 +3344,7 @@ describe("round 2 regression coverage", () => {
 
     await preapprove(io, { kind: "agy", repo: repoDir, worktree: wt, env: cleanEnv({ HOME: home }) });
     const agyTrustPath = join(home, ".gemini", "antigravity-cli", "settings.json");
-    expect(await readFile(agyTrustPath, "utf8")).toContain(wt);
+    expect(await readFile(agyTrustPath, "utf8")).toContain(JSON.stringify(wt).slice(1, -1));
 
     const driver = createTestDriver();
     const { ctx, streams } = makeTestContext({ cwd: repoDir, home, driver });
@@ -3340,7 +3365,7 @@ describe("round 2 regression coverage", () => {
     expect(code).toBe(1);
     expect(streams.err()).toContain("identity changed");
     expect(existsSync(wt)).toBe(true);
-    expect(await readFile(agyTrustPath, "utf8")).toContain(wt);
+    expect(await readFile(agyTrustPath, "utf8")).toContain(JSON.stringify(wt).slice(1, -1));
   });
 
   test("refused teardown (main worktree or identity mismatch) leaves trust stores untouched", async () => {
@@ -3372,7 +3397,7 @@ describe("round 2 regression coverage", () => {
         agentEnv: {},
       }),
     );
-    expect(await readFile(agyTrustPath, "utf8")).toContain(repoDir);
+    expect(await readFile(agyTrustPath, "utf8")).toContain(JSON.stringify(repoDir).slice(1, -1));
 
     const id = await captureWorktreeIdentity(io, wt, { repo: repoDir });
     await expectLaneError(() =>
@@ -3396,7 +3421,7 @@ describe("round 2 regression coverage", () => {
         },
       }),
     );
-    expect(await readFile(agyTrustPath, "utf8")).toContain(wt);
+    expect(await readFile(agyTrustPath, "utf8")).toContain(JSON.stringify(wt).slice(1, -1));
     expect(existsSync(wt)).toBe(true);
   });
 

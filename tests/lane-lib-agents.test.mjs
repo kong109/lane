@@ -23,7 +23,7 @@ import { forgetTrust, preapprove } from "../scripts/lib/trust.mjs";
 const tempDirs = [];
 
 async function makeTempDir(prefix = "lane-agents-") {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
+  const dir = realpathSync(await mkdtemp(join(tmpdir(), prefix)));
   tempDirs.push(dir);
   return dir;
 }
@@ -45,6 +45,9 @@ function createTrackedLocalIo(home, extraEnv = {}) {
   const env = {
     PATH: process.env.PATH ?? "",
     HOME: home,
+    ...(process.platform === "win32"
+      ? { USERPROFILE: home, SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home }
+      : {}),
     ...extraEnv,
   };
   const ctx = defaultContext({ cwd: home, env, home });
@@ -838,7 +841,7 @@ describe("prepareFork", () => {
     await mkdir(customDir, { recursive: true });
     await mkdir(sourceRepo, { recursive: true });
     await mkdir(worktree, { recursive: true });
-    await symlink(sourceRepo, repoLink);
+    await symlink(sourceRepo, repoLink, process.platform === "win32" ? "junction" : "dir");
 
     const p1 = join(customDir, "first.jsonl");
     const p2 = join(customDir, "second.jsonl");
@@ -1535,8 +1538,8 @@ describe("preapprove and forgetTrust", () => {
     ).toEqual([]);
 
     const codexText = await readFile(join(home, ".codex", "config.toml"), "utf8");
-    expect(codexText).toContain(`[projects."${linkRepo}"]`);
-    expect(codexText).toContain(`[projects."${realpathSync(realRepo)}"]`);
+    expect(codexText).toContain(`[projects.${JSON.stringify(linkRepo)}]`);
+    expect(codexText).toContain(`[projects.${JSON.stringify(realpathSync(realRepo))}]`);
 
     const original = '{"projects":{}}\n';
     const storePath = join(home, ".claude.json");
@@ -1574,6 +1577,9 @@ describe("preapprove and forgetTrust", () => {
       import { preapprove } from ${JSON.stringify(trustUrl)};
       const [home, repo, wt] = process.argv.slice(1);
       const env = { HOME: home, PATH: process.env.PATH ?? "" };
+      if (process.platform === "win32") {
+        Object.assign(env, { USERPROFILE: home, SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home });
+      }
       const ctx = defaultContext({ cwd: home, env, home });
       const warnings = await preapprove(ctx.local, { kind: "agy", repo, worktree: wt, workingDir: wt, env });
       if (warnings.length > 0) {
@@ -2014,6 +2020,9 @@ describe("preapprove and forgetTrust", () => {
       import { preapprove } from ${JSON.stringify(trustUrl)};
       const [home, remote, wt, startAtStr] = process.argv.slice(1);
       const env = { HOME: home, PATH: process.env.PATH ?? "" };
+      if (process.platform === "win32") {
+        Object.assign(env, { USERPROFILE: home, SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home });
+      }
       const local = defaultContext({ cwd: wt, env, home }).local;
       const real = (${disjointStoreIo.toString()})(local, home, remote);
       const io = {
@@ -2090,7 +2099,11 @@ describe("preapprove and forgetTrust", () => {
       import { defaultContext } from ${JSON.stringify(contextUrl)};
       import { preapprove } from ${JSON.stringify(trustUrl)};
       const [home, wt, startAtStr] = process.argv.slice(1);
-      const env = { HOME: home, PATH: "/usr/bin:/bin" };
+      const windows = process.platform === "win32";
+      const systemRoot = process.env.SystemRoot;
+      const env = windows
+        ? { USERPROFILE: home, SystemRoot: systemRoot, TEMP: home, TMP: home, PATH: systemRoot + "\\\\System32\\\\WindowsPowerShell\\\\v1.0" }
+        : { HOME: home, PATH: "/usr/bin:/bin" };
       const ctx = defaultContext({ cwd: wt, env, home });
       const startAt = Number(startAtStr);
       while (Date.now() < startAt) await new Promise((r) => setTimeout(r, 2));
@@ -2122,7 +2135,7 @@ describe("preapprove and forgetTrust", () => {
         });
       const results = await Promise.all(worktrees.map((wt) => runChild(wt)));
       for (const res of results) {
-        expect(res.code).toBe(0);
+        expect(res.code, res.stderr).toBe(0);
       }
       const parsed = JSON.parse(
         await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8"),
@@ -2335,7 +2348,7 @@ describe("preapprove and forgetTrust", () => {
     await mkdir(repo, { recursive: true });
     // Create a directory at ~/.claude.json so fs.readFileSync fails with EISDIR in PREAPPROVE_PROBE_SCRIPT
     await mkdir(join(home, ".claude.json"), { recursive: true });
-    const ctx = defaultContext({ cwd: home, env: { ...process.env, HOME: home } });
+    const ctx = defaultContext({ cwd: home, env: { ...process.env, HOME: home, USERPROFILE: home } });
     /** @type {import("../scripts/lib/types.mjs").Io} */
     const remoteIo = {
       ...ctx.local,

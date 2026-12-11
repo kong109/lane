@@ -52,6 +52,10 @@ function makeLocalIo(cwd, env) {
   return ctx.local;
 }
 
+function quoteHookArg(value) {
+  return `'${value.replaceAll("'", process.platform === "win32" ? "''" : "'\\''")}'`;
+}
+
 function cleanHookBaseEnv() {
   /** @type {Record<string, string>} */
   const out = {};
@@ -148,13 +152,19 @@ describe("runHooks", () => {
     const dir = await makeTempDir();
     const logPath = join(dir, "order.log");
     const io = makeLocalIo(dir);
+    const windows = io.os === "windows";
+    const target = quoteHookArg(logPath);
+    const appendStep = (step) => windows
+      ? `[IO.File]::AppendAllText(${target}, ('${step}' + [char]10))`
+      : `printf '${step}\\n' >> ${target}`;
+    const printError = windows ? "[Console]::Error.WriteLine('boom details')" : 'echo "boom details" >&2';
 
     const err = await expectLaneError(() =>
       runHooks(io, {
         hooks: [
-          `printf 'step-1\\n' >> '${logPath}'`,
-          `printf 'step-2\\n' >> '${logPath}'; echo "boom details" >&2; exit 42`,
-          `printf 'step-3\\n' >> '${logPath}'`,
+          appendStep("step-1"),
+          `${appendStep("step-2")}; ${printError}; exit 42`,
+          appendStep("step-3"),
         ],
         vars: {
           kind: "post_create",
@@ -171,7 +181,7 @@ describe("runHooks", () => {
 
     expect(await readFile(logPath, "utf8")).toBe("step-1\nstep-2\n");
     expect(err.message).toContain("42");
-    expect(err.message).toContain("bash");
+    expect(err.message).toContain(windows ? "powershell.exe" : "bash");
     expect(err.message).toContain("exit 42");
     expect(err.message).toContain("boom details");
   });
@@ -182,7 +192,9 @@ describe("runHooks", () => {
 
     const err = await expectLaneError(() =>
       runHooks(io, {
-        hooks: ["printf '%s%s\\n' 'STDOUT_' 'DYNAMIC_REASON'; exit 1"],
+        hooks: [io.os === "windows"
+          ? "[Console]::WriteLine('STDOUT_' + 'DYNAMIC_REASON'); exit 1"
+          : "printf '%s%s\\n' 'STDOUT_' 'DYNAMIC_REASON'; exit 1"],
         vars: {
           kind: "pre_merge",
           handle: "stdout-fail",
@@ -214,12 +226,17 @@ describe("runHooks", () => {
     await symlink(realWt, linkWt);
 
     const io = makeLocalIo(base, cleanHookBaseEnv());
-    const dumpScript =
-      'node -e \'const out={}; for (const [k,v] of Object.entries(process.env)) { if (k.startsWith("LANE_") || k.startsWith("WORKREX_")) out[k]=v; } require("node:fs").writeFileSync(process.argv[1], JSON.stringify(out));\'';
+    const dumpScript = join(base, "dump-hook-env.cjs");
+    await writeFile(dumpScript, `
+const out = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+  key.startsWith("LANE_") || key.startsWith("WORKREX_")));
+require("node:fs").writeFileSync(process.argv[2], JSON.stringify(out));
+`);
+    const dumpHook = (out) => `node ${quoteHookArg(dumpScript)} ${quoteHookArg(out)}`;
 
     const postOut = join(base, "post.json");
     await runHooks(io, {
-      hooks: [`${dumpScript} '${postOut}'`],
+      hooks: [dumpHook(postOut)],
       vars: {
         kind: "post_create",
         handle: "alpha",
@@ -240,7 +257,7 @@ describe("runHooks", () => {
 
     const mergeOut = join(base, "merge.json");
     await runHooks(io, {
-      hooks: [`${dumpScript} '${mergeOut}'`],
+      hooks: [dumpHook(mergeOut)],
       vars: {
         kind: "pre_merge",
         handle: "beta",
@@ -263,7 +280,7 @@ describe("runHooks", () => {
 
     const removeOut = join(base, "remove.json");
     await runHooks(io, {
-      hooks: [`${dumpScript} '${removeOut}'`],
+      hooks: [dumpHook(removeOut)],
       vars: {
         kind: "pre_remove",
         handle: "gamma",
@@ -320,7 +337,9 @@ describe("runHooks", () => {
     const trickyHandle = `foo; touch '${markerPath}'; echo "a 'b' $HOME $(uname)"`;
 
     await runHooks(io, {
-      hooks: [`printf '%s' "$LANE_HANDLE" > '${outPath}'`],
+      hooks: [io.os === "windows"
+        ? `[IO.File]::WriteAllText(${quoteHookArg(outPath)}, $env:LANE_HANDLE)`
+        : `printf '%s' "$LANE_HANDLE" > ${quoteHookArg(outPath)}`],
       vars: {
         kind: "pre_remove",
         handle: trickyHandle,
@@ -409,9 +428,11 @@ describe("runHooks", () => {
       },
       cwd: dir,
       shell: [
-        "/bin/sh",
-        "-c",
-        `printf '%s\\n%s\\n' "$0" "$1" > '${outPath}'`,
+        process.execPath,
+        "-e",
+        'require("node:fs").writeFileSync(process.argv[1], process.argv.slice(2).join("\\n") + "\\n")',
+        "--",
+        outPath,
         "--configured-arg",
       ],
       remote: false,
@@ -616,7 +637,7 @@ describe("syncFiles, resolveFileOperations, and symlinkClaudeLocalMd", () => {
 
     await writeFile(join(from, "tree", "a.txt"), "new-a");
     await writeFile(join(from, "tree", "sub", "b.txt"), "new-b");
-    await symlink("sub/b.txt", join(from, "tree", "nested-link"));
+    await symlink(join("sub", "b.txt"), join(from, "tree", "nested-link"));
 
     await writeFile(join(to, "tree", "keep-me.txt"), "keep");
     await writeFile(join(to, "tree", "a.txt"), "old-a");
@@ -641,7 +662,7 @@ describe("syncFiles, resolveFileOperations, and symlinkClaudeLocalMd", () => {
 
     const nestedMeta = await lstat(join(to, "tree", "nested-link"));
     expect(nestedMeta.isSymbolicLink()).toBe(true);
-    expect(await readlink(join(to, "tree", "nested-link"))).toBe("sub/b.txt");
+    expect(await readlink(join(to, "tree", "nested-link"))).toBe(join("sub", "b.txt"));
 
     const topLinkMeta = await lstat(join(to, "linked-config.json"));
     expect(topLinkMeta.isFile()).toBe(true);
@@ -751,7 +772,7 @@ describe("syncFiles, resolveFileOperations, and symlinkClaudeLocalMd", () => {
       copy: ["sub/**"],
       symlink: [],
     });
-    expect(subOps.map((o) => relative(from, o.source))).toEqual(["sub/nested", "sub/nested/deep"]);
+    expect(subOps.map((o) => relative(from, o.source))).toEqual([join("sub", "nested"), join("sub", "nested", "deep")]);
 
     const deeperOps = await resolveFileOperations(io, {
       from,
@@ -759,7 +780,7 @@ describe("syncFiles, resolveFileOperations, and symlinkClaudeLocalMd", () => {
       copy: ["sub/nested/**"],
       symlink: [],
     });
-    expect(deeperOps.map((o) => relative(from, o.source))).toEqual(["sub/nested/deep"]);
+    expect(deeperOps.map((o) => relative(from, o.source))).toEqual([join("sub", "nested", "deep")]);
 
     const noSubdirOps = await resolveFileOperations(io, {
       from,
@@ -778,8 +799,8 @@ describe("syncFiles, resolveFileOperations, and symlinkClaudeLocalMd", () => {
     expect(bareOps.map((o) => relative(from, o.source))).toEqual([
       "empty-sub",
       "sub",
-      "sub/nested",
-      "sub/nested/deep",
+      join("sub", "nested"),
+      join("sub", "nested", "deep"),
     ]);
 
     const globstarFilesOps = await resolveFileOperations(io, {
@@ -789,11 +810,11 @@ describe("syncFiles, resolveFileOperations, and symlinkClaudeLocalMd", () => {
       symlink: [],
     });
     expect(globstarFilesOps.map((o) => relative(from, o.source))).toEqual([
-      "sub/direct.txt",
-      "sub/nested",
-      "sub/nested/deep",
-      "sub/nested/deep/x.txt",
-      "sub/nested/n.txt",
+      join("sub", "direct.txt"),
+      join("sub", "nested"),
+      join("sub", "nested", "deep"),
+      join("sub", "nested", "deep", "x.txt"),
+      join("sub", "nested", "n.txt"),
     ]);
 
     await syncFiles(io, { from, to, copy: ["sub/**"], symlink: [] });
@@ -1178,7 +1199,7 @@ describe("sendFiles", () => {
     await writeFile(join(localFrom, ".env"), "SECRET=1\n");
     await writeFile(join(localFrom, "cfg", "app.json"), '{"v":1}');
     await writeFile(join(localFrom, "cfg", "nested", "inner.txt"), "inner");
-    await symlink("nested/inner.txt", join(localFrom, "cfg", "link-to-inner"));
+    await symlink(join("nested", "inner.txt"), join(localFrom, "cfg", "link-to-inner"));
     await writeFile(join(localFrom, "cache", "blob.bin"), "seed-v1");
 
     const localIo = makeLocalIo(base);
@@ -1205,7 +1226,7 @@ describe("sendFiles", () => {
     expect(await readFile(join(remoteWt1, ".env"), "utf8")).toBe("SECRET=1\n");
     expect(await readFile(join(remoteWt1, "cfg", "app.json"), "utf8")).toBe('{"v":1}');
     expect((await lstat(join(remoteWt1, "cfg", "link-to-inner"))).isSymbolicLink()).toBe(true);
-    expect(await readlink(join(remoteWt1, "cfg", "link-to-inner"))).toBe("nested/inner.txt");
+    expect(await readlink(join(remoteWt1, "cfg", "link-to-inner"))).toBe(join("nested", "inner.txt"));
 
     expect(await readFile(join(seedDir, "cache", "blob.bin"), "utf8")).toBe("seed-v1");
     const seedEntries = await readdir(seedDir);

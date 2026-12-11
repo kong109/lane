@@ -291,10 +291,17 @@ describe("lane worktrees", () => {
     const configDir = join(tmp, "config");
     const stateDir = join(tmp, "state");
     const hookLog = join(tmp, "hook.log");
+    const hookScript = join(tmp, "record-removal.cjs");
     await initRepo(repoDir);
     await writeFile(
+      hookScript,
+      'require("node:fs").appendFileSync(process.env.HOOK_LOG, process.env.LANE_HANDLE + "\\n");\n',
+      "utf8",
+    );
+    const hookCommand = process.platform === "win32" ? 'node "$env:HOOK_SCRIPT"' : 'node "$HOOK_SCRIPT"';
+    await writeFile(
       join(repoDir, ".lane.yaml"),
-      `pre_remove:\n  - 'node -e "require(\\"node:fs\\").appendFileSync(process.env.HOOK_LOG, process.env.LANE_HANDLE + \\"\\\\n\\")"'\n`,
+      `pre_remove: [${JSON.stringify(hookCommand)}]\n`,
       "utf8",
     );
     git(repoDir, ["add", ".lane.yaml"]);
@@ -315,7 +322,7 @@ describe("lane worktrees", () => {
       cwd: repoDir,
       configDir,
       stateDir,
-      env: { HOOK_LOG: hookLog },
+      env: { HOOK_LOG: hookLog, HOOK_SCRIPT: hookScript },
       ghShouldFail: true,
     });
 
@@ -1046,6 +1053,7 @@ describe("lane worktrees", () => {
     const wtCorrupt = join(tmp, "wt-corrupt");
     await addWorktreeWithCommit(repoDir, wtCorrupt, "feat/corrupt");
     mergeBranchIntoMain(repoDir, "feat/corrupt");
+    const corruptGitPath = git(wtCorrupt, ["rev-parse", "--show-toplevel"]);
 
     const wtGood = join(tmp, "wt-good");
     await addWorktreeWithCommit(repoDir, wtGood, "feat/good");
@@ -1058,7 +1066,7 @@ describe("lane worktrees", () => {
       stateDir,
       driver,
       async onExec(argv) {
-        if (argv[0] === "git" && argv.includes(wtCorrupt) && argv.includes("status")) {
+        if (argv[0] === "git" && argv.includes(corruptGitPath) && argv.includes("status")) {
           return { code: 128, stdout: "", stderr: "fatal: index file corrupt" };
         }
         return undefined;
@@ -1150,7 +1158,7 @@ describe("lane worktrees", () => {
     expect(report.code).toBe(0);
     const pointers = await listPointers(harness.context);
     const ptr = pointers.find((p) => p.handle === "moved-lane" && p.host === "remote-a");
-    expect(ptr?.worktree).toBe(wtMoved);
+    expect(ptr?.worktree).toBe(git(wtMoved, ["rev-parse", "--show-toplevel"]));
   });
 
   test("main_branch set to origin/main or refs/heads/main still protects linked worktree on main from pruning", async () => {
@@ -1188,6 +1196,7 @@ describe("lane worktrees", () => {
     const wtMidForgot = join(tmp, "wt-mid-forgot");
     await addWorktreeWithCommit(repoDir, wtMidForgot, "feat/mid-forgot");
     mergeBranchIntoMain(repoDir, "feat/mid-forgot");
+    const midForgotGitPath = git(wtMidForgot, ["rev-parse", "--show-toplevel"]);
 
     const midLane = makeLane({
       handle: "mid-forgot",
@@ -1203,7 +1212,7 @@ describe("lane worktrees", () => {
       configDir,
       stateDir,
       async onExec(argv) {
-        if (!forgotInjected && argv[0] === "git" && argv.includes(wtMidForgot) && argv.includes("status")) {
+        if (!forgotInjected && argv[0] === "git" && argv.includes(midForgotGitPath) && argv.includes("status")) {
           forgotInjected = true;
           await forgetPointer(harness.context, midLane);
         }

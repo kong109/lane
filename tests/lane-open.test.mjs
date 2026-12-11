@@ -13,7 +13,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { main } from "../scripts/lib/cli.mjs";
 import { defaultContext } from "../scripts/lib/context.mjs";
 import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
@@ -67,18 +67,19 @@ async function withTempDir(fn) {
 async function initRepo(repoDir, files = {}) {
   await mkdir(repoDir, { recursive: true });
   git(repoDir, ["init", "-b", "main"]);
+  git(repoDir, ["config", "core.autocrlf", "false"]);
   await writeRelFile(repoDir, "README.md", "hello\n");
   for (const [relPath, content] of Object.entries(files)) {
     await writeRelFile(repoDir, relPath, content);
   }
   git(repoDir, ["add", "."]);
   git(repoDir, ["commit", "-m", "init"]);
-  return realpath(repoDir);
+  return git(repoDir, ["rev-parse", "--show-toplevel"]);
 }
 
 async function addWorktree(repoDir, wtDir, branch) {
   git(repoDir, ["worktree", "add", "-b", branch, wtDir]);
-  return realpath(wtDir);
+  return git(wtDir, ["rev-parse", "--show-toplevel"]);
 }
 
 async function createHarness(rootDir, opts = {}) {
@@ -100,6 +101,10 @@ async function createHarness(rootDir, opts = {}) {
   const baseEnv = {
     PATH: process.env.PATH ?? "/usr/bin:/bin",
     HOME: homeDir,
+    USERPROFILE: homeDir,
+    ...(process.platform === "win32"
+      ? { SystemRoot: process.env.SystemRoot, TEMP: rootDir, TMP: rootDir }
+      : {}),
     XDG_CONFIG_HOME: join(rootDir, ".xdg-config"),
     XDG_STATE_HOME: join(rootDir, ".xdg-state"),
     CLAUDE_CONFIG_DIR: claudeDir,
@@ -795,6 +800,7 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
 
   test("--run-hooks and --force-files are off by default and work when passed (including monorepo relDir)", async () => {
     await withTempDir(async (tmp) => {
+      const hook = `node -e "require('node:fs').writeFileSync('hook-ran.txt', [process.env.LANE_HANDLE, process.env.LANE_WORKTREE_PATH, process.env.LANE_PROJECT_ROOT, process.env.LANE_CONFIG_DIR].join('|'))"`;
       const repo = await initRepo(join(tmp, "repo"), {
         ".gitignore": "CLAUDE.local.md\nbackend/.env\nbackend/shared.txt\nbackend/hook-ran.txt\n",
         "backend/.lane.yaml": [
@@ -805,7 +811,7 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
           "  symlink:",
           "    - shared.txt",
           "post_create:",
-          '  - printf "%s|%s|%s|%s" "$LANE_HANDLE" "$LANE_WORKTREE_PATH" "$LANE_PROJECT_ROOT" "$LANE_CONFIG_DIR" > hook-ran.txt',
+          `  - ${JSON.stringify(hook)}`,
           "",
         ].join("\n"),
         "backend/app.txt": "ok\n",
@@ -823,7 +829,7 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
       expect(plain.code).toBe(0);
       expect(existsSync(join(wt, "backend", ".env"))).toBe(false);
       expect(existsSync(join(wt, "backend", "hook-ran.txt"))).toBe(false);
-      expect(h.driver.calls.open[0].opts.cwd).toBe(join(wt, "backend"));
+      expect(h.driver.calls.open[0].opts.cwd).toBe(posix.join(wt, "backend"));
 
       const withFlags = await h.run(
         ["open", "--new", "--force-files", "--run-hooks", "mono-wt"],
@@ -846,9 +852,9 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
       const hookRecord = await readFile(join(wt, "backend", "hook-ran.txt"), "utf8");
       const [handleVar, wtVar, rootVar, cfgVar] = hookRecord.split("|");
       expect(handleVar).toBe("mono-wt");
-      expect(wtVar).toBe(wt);
-      expect(rootVar).toBe(repo);
-      expect(cfgVar).toBe(join(wt, "backend"));
+      expect(wtVar).toBe(await realpath(wt));
+      expect(rootVar).toBe(await realpath(repo));
+      expect(cfgVar).toBe(await realpath(join(wt, "backend")));
     });
   });
 
@@ -1117,7 +1123,7 @@ describe("lane open multi-worktree batch and remote lane behavior", () => {
 
       const remoteDriver = createTestDriver({
         id: "rex",
-        env: { ...process.env, HOME: remoteHome, CLAUDE_CONFIG_DIR: "" },
+        env: { ...process.env, HOME: remoteHome, USERPROFILE: remoteHome, CLAUDE_CONFIG_DIR: "" },
       });
       const h = await createHarness(tmp, { driver: remoteDriver });
       await writeRelFile(
@@ -1126,7 +1132,7 @@ describe("lane open multi-worktree batch and remote lane behavior", () => {
         [
           "hosts:",
           "  box:",
-          "    os: linux",
+          `    os: ${process.platform === "win32" ? "windows" : "linux"}`,
           `    projects: ${join(tmp, "remote-projects")}`,
           "    rex: rex-box",
           "",

@@ -4,4 +4,10 @@ if ! command -v node >/dev/null 2>&1; then
   printf '%s\n' 'lane: node not found on PATH' >&2
   exit 127
 fi
-exec node "$(dirname "$0")/../scripts/lane.mjs" "$@"
+
+launcher=$0
+if [ -L "$launcher" ]; then
+  launcher=$(node -p 'require("node:fs").realpathSync(process.argv[1])' -- "$launcher") || exit $?
+fi
+bin_dir=$(CDPATH='' cd -P -- "$(dirname -- "$launcher")" && pwd -P) || exit $?
+exec node "$bin_dir/../scripts/lane.mjs" "$@"

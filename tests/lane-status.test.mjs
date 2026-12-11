@@ -117,8 +117,9 @@ function makeLaneRecord(overrides) {
 }
 
 async function addLocalLane({ ctx, repoDir, handle, branch = handle, project, driver, sessionOpts, laneOverrides = {} }) {
-  const wtDir = join(repoDir, "..", `wt-${handle}`);
-  await worktreeAdd(ctx.local, repoDir, { path: wtDir, branch, base: "main", createBranch: true });
+  const newPath = join(repoDir, "..", `wt-${handle}`);
+  await worktreeAdd(ctx.local, repoDir, { path: newPath, branch, base: "main", createBranch: true });
+  const wtDir = runGitSync(newPath, ["rev-parse", "--show-toplevel"]);
 
   let session = null;
   if (sessionOpts !== null) {
