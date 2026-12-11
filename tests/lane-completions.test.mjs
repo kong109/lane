@@ -168,7 +168,7 @@ function evalBashCompletion(script, words, cword, mockDynamic = {}) {
     'for item in "${COMPREPLY[@]}"; do printf "%s\\n" "$item"; done',
   ].join("\n");
 
-  const res = spawnSync("bash", ["-c", harness], { encoding: "utf8" });
+  const res = spawnSync("bash", ["-s"], { encoding: "utf8", input: harness });
   expect(res.error).toBeUndefined();
   expect(res.status, `bash completion harness failed:\n${res.stderr}`).toBe(0);
   return res.stdout.length === 0 ? [] : res.stdout.replace(/\n$/, "").split("\n");

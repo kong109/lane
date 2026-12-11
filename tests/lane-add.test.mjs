@@ -738,7 +738,7 @@ describe("lane add", () => {
         "hosts:",
         "  box1:",
         "    os: linux",
-        `    projects: "${remoteProjectsDir}"`,
+        `    projects: ${JSON.stringify(remoteProjectsDir)}`,
         "    rex: rex-box1",
       ].join("\n") + "\n",
     );
@@ -781,7 +781,7 @@ describe("lane add", () => {
         "hosts:",
         "  box1:",
         "    os: linux",
-        `    projects: "${remoteProjectsDir}"`,
+        `    projects: ${JSON.stringify(remoteProjectsDir)}`,
         "    rex: rex-box1",
       ].join("\n") + "\n",
     );
@@ -856,11 +856,11 @@ describe("lane add", () => {
     writeUserConfig(
       h.configDir,
       [
-        `worktree_dir: "${controllerWtDir}"`,
+        `worktree_dir: ${JSON.stringify(controllerWtDir)}`,
         "hosts:",
         "  box:",
         "    os: linux",
-        `    projects: "${projects}"`,
+        `    projects: ${JSON.stringify(projects)}`,
         "    rex: test-box",
       ].join("\n") + "\n",
     );
@@ -1252,7 +1252,7 @@ describe("lane add", () => {
     mkdirSync(projects, { recursive: true });
     writeUserConfig(
       h.configDir,
-      `hosts:\n  box:\n    os: linux\n    projects: "${projects}"\n    rex: test-box\n`,
+      `hosts:\n  box:\n    os: linux\n    projects: ${JSON.stringify(projects)}\n    rex: test-box\n`,
     );
     h.resetOutput();
     expect(await h.run(["add", "--remote", "box", "origin/topic"])).toBe(0);
@@ -1372,7 +1372,7 @@ describe("lane add", () => {
     const h3 = makeHarness({ root: root3, repoDir: repo3, stdin: "" });
     writeUserConfig(
       h3.configDir,
-      `hosts:\n  box:\n    os: linux\n    projects: "${projects}"\n    rex: test-box\n`,
+      `hosts:\n  box:\n    os: linux\n    projects: ${JSON.stringify(projects)}\n    rex: test-box\n`,
     );
     writeFileSync(
       join(repo3, ".lane.yaml"),
@@ -1489,7 +1489,7 @@ describe("lane add", () => {
         "  box:",
         "    rex: box-rex",
         "    os: linux",
-        `    projects: "${remoteProjectsDir}"`,
+        `    projects: ${JSON.stringify(remoteProjectsDir)}`,
       ].join("\n"),
     );
 
@@ -1705,7 +1705,7 @@ describe("lane add", () => {
         "  box:",
         "    rex: box-rex",
         "    os: linux",
-        `    projects: "${remoteProjectsDir}"`,
+        `    projects: ${JSON.stringify(remoteProjectsDir)}`,
       ].join("\n"),
     );
     const origIoFor = h.ctx.ioFor;
