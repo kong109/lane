@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { chmod, lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 setDefaultTimeout(30_000);
 
@@ -22,6 +22,7 @@ import {
   writeLane,
   writePointer,
 } from "../scripts/lib/lanes.mjs";
+import { shellQuote } from "../scripts/lib/session.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -490,7 +491,7 @@ describe("lane remote login", () => {
   test("--import copies local credentials via io.put and rejects omp and missing credentials", async () => {
     const root = await makeTempDir();
     const home = join(root, "home");
-    const remoteHome = join(root, "remote-home");
+    const remoteHome = posix.join(normalizeGitPath(root), "remote-home");
     const customClaudeDir = join(root, "custom-claude");
     await mkdir(remoteHome, { recursive: true });
     await mkdir(customClaudeDir, { recursive: true });
@@ -519,7 +520,7 @@ describe("lane remote login", () => {
       drivers: { rex: rexDriver },
     });
     expect(await main(["remote", "login", "box", "claude", "--import"], importRun.ctx)).toBe(0);
-    const destPath = join(remoteHome, ".claude", ".credentials.json");
+    const destPath = posix.join(remoteHome, ".claude", ".credentials.json");
     expect(importRun.streams.out()).toBe(`✓ Wrote ${destPath} on 'box'\n`);
     expect(await readFile(destPath, "utf8")).toBe('{"token":"abc"}\n');
 
@@ -557,6 +558,12 @@ describe("lane remote login", () => {
 });
 
 describe("lane remote pull", () => {
+  async function writePostCreateMarker(repo, marker) {
+    const target = process.platform === "win32" ? `'${marker.replaceAll("'", "''")}'` : shellQuote(marker);
+    const hook = `echo ran > ${target}`;
+    await writeFile(join(repo, ".lane.yaml"), `post_create:\n  - ${JSON.stringify(hook)}\n`, "utf8");
+  }
+
   async function createRemoteLane(ctx, hostRepo, hostWorktree, handle, branch, extra = {}) {
     git(hostRepo, ["worktree", "add", "-b", branch, hostWorktree, "main"]);
     await writeFile(join(hostWorktree, `${handle}.txt`), `work from ${handle}\n`, "utf8");
@@ -596,7 +603,7 @@ describe("lane remote pull", () => {
     const home = join(root, "home");
     const { localRepo, hostProjects, hostRepo } = await setupGitTopology(root);
     const localWorktreeDir = join(root, "local-wt");
-    const hookMarker = join(root, "hook-ran.txt");
+    const hookMarker = join(root, "hook ran.txt");
 
     await writeUserConfig(
       home,
@@ -609,11 +616,7 @@ describe("lane remote pull", () => {
         "    rex: box.rex",
       ].join("\n"),
     );
-    await writeFile(
-      join(localRepo, ".lane.yaml"),
-      `post_create:\n  - "echo ran > ${hookMarker}"\n`,
-      "utf8",
-    );
+    await writePostCreateMarker(localRepo, hookMarker);
 
     const rexDriver = createTestDriver({ id: "rex", available: true, epoch: "local-epoch-42" });
     const { ctx, streams } = makeContext({ cwd: localRepo, home, drivers: { rex: rexDriver } });
@@ -622,9 +625,9 @@ describe("lane remote pull", () => {
     await createRemoteLane(ctx, hostRepo, remoteWt, "feat-pull", "feat-pull");
 
     const code = await main(["remote", "pull", "feat-pull"], ctx);
-    expect(code).toBe(0);
+    expect(code, streams.err()).toBe(0);
 
-    const expectedLocalWt = join(localWorktreeDir, "feat-pull");
+    const expectedLocalWt = posix.join(normalizeGitPath(localWorktreeDir), "feat-pull");
     expect(streams.out()).toContain("✓ Brought 'feat-pull' home from 'box'");
     expect(streams.out()).toContain(`Worktree: ${expectedLocalWt}`);
     expect(streams.out()).toContain("✓ Removed the remote lane from 'box'");
@@ -654,7 +657,7 @@ describe("lane remote pull", () => {
     const home = join(root, "home");
     const { localRepo, hostProjects, hostRepo } = await setupGitTopology(root);
     const localWorktreeDir = join(root, "local-wt");
-    const hookMarker = join(root, "hook-should-not-run.txt");
+    const hookMarker = join(root, "hook should not run.txt");
 
     await writeUserConfig(
       home,
@@ -667,11 +670,7 @@ describe("lane remote pull", () => {
         "    rex: box.rex",
       ].join("\n"),
     );
-    await writeFile(
-      join(localRepo, ".lane.yaml"),
-      `post_create:\n  - "echo ran > ${hookMarker}"\n`,
-      "utf8",
-    );
+    await writePostCreateMarker(localRepo, hookMarker);
 
     const rexDriver = createTestDriver({ id: "rex", available: true });
     rexDriver.open = async () => {
@@ -683,7 +682,7 @@ describe("lane remote pull", () => {
     await createRemoteLane(ctx, hostRepo, remoteWt, "feat-nohooks", "feat-nohooks");
 
     const code = await main(["remote", "pull", "--no-hooks", "feat-nohooks"], ctx);
-    expect(code).toBe(0);
+    expect(code, streams.err()).toBe(0);
     expect(existsSync(hookMarker)).toBe(false);
     expect(streams.err()).toContain("could not open a window for 'feat-nohooks': mux open boom");
 

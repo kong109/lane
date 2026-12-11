@@ -1634,7 +1634,8 @@ describe("lane add", () => {
           if (sub[0] === "cp") {
             const localPath = sub[sub.length - 2];
             const remoteSpec = sub[sub.length - 1];
-            const hostPath = remoteSpec.startsWith(":") ? remoteSpec.slice(1) : remoteSpec;
+            const rexPath = remoteSpec.startsWith(":") ? remoteSpec.slice(1) : remoteSpec;
+            const hostPath = windows ? rexPath.replace(/^\/(?=[A-Za-z]:\/)/, "") : rexPath;
             const data = readFileSync(localPath);
             writeFileSync(hostPath, data);
             return { code: 0, stdout: "", stderr: "" };

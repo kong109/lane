@@ -597,13 +597,25 @@ describe("git.mjs", () => {
     expect(await isClean(io, repo)).toEqual({ staged: [], unstaged: [], untracked: [] });
 
     const trickySource = "?? tricky.txt";
-    await commitFile(io, repo, trickySource, "same content for rename detection\n", "add tricky file");
-    await git(io, repo, ["mv", trickySource, "renamed.txt"]);
+    const onDiskSource = process.platform === "win32" ? "tricky.txt" : trickySource;
+    await commitFile(io, repo, onDiskSource, "same content for rename detection\n", "add tricky file");
+    await git(io, repo, ["mv", onDiskSource, "renamed.txt"]);
 
     await writeFile(join(repo, "README.md"), "# modified\n", "utf8");
     await writeFile(join(repo, "fresh.txt"), "new\n", "utf8");
 
-    const status = await isClean(io, repo);
+    const statusIo = onDiskSource === trickySource ? io : {
+      ...io,
+      async exec(argv, opts) {
+        const result = await io.exec(argv, opts);
+        // Windows forbids question marks in filenames. Preserve the real status response
+        // and exercise the ambiguous rename source at the porcelain parser boundary.
+        const sourceRecord = `\0${onDiskSource}\0`;
+        expect(result.stdout).toContain(sourceRecord);
+        return { ...result, stdout: result.stdout.replace(sourceRecord, `\0${trickySource}\0`) };
+      },
+    };
+    const status = await isClean(statusIo, repo);
     expect(status.staged).toEqual(["renamed.txt"]);
     expect(status.unstaged).toEqual(["README.md"]);
     expect(status.untracked).toEqual(["fresh.txt"]);
@@ -1708,6 +1720,8 @@ describe("lanes.mjs", () => {
   test("bringHome retains origin branch ownership on retry after a rejected rollback", async () => {
     const local = defaultContext().local;
     const { bare, localRepo, hostRepo, root } = await setupBareAndTwoClones(local);
+    const hostOrigin = await git(local, hostRepo, ["config", "--get", "remote.origin.url"]);
+    const localOrigin = await git(local, localRepo, ["config", "--get", "remote.origin.url"]);
     await git(local, hostRepo, ["switch", "-c", "topic"]);
     const head = await commitFile(local, hostRepo, "topic.txt", "work\n", "topic");
     const opts = { hostWorktree: hostRepo, localRepo, branch: "topic" };
@@ -1721,8 +1735,8 @@ describe("lanes.mjs", () => {
     await git(local, hostRepo, ["remote", "set-url", "origin", otherOrigin]);
     await git(local, localRepo, ["remote", "set-url", "origin", otherOrigin]);
     expect(await bringHome(local, local, opts)).toEqual({ created: false, head, createdLocal: true });
-    await git(local, hostRepo, ["remote", "set-url", "origin", bare]);
-    await git(local, localRepo, ["remote", "set-url", "origin", bare]);
+    await git(local, hostRepo, ["remote", "set-url", "origin", hostOrigin]);
+    await git(local, localRepo, ["remote", "set-url", "origin", localOrigin]);
     expect(await bringHome(local, local, opts)).toEqual({ created: true, head, createdLocal: false });
     expect(await bringHome(local, local, opts)).toEqual({ created: false, head, createdLocal: false });
   });

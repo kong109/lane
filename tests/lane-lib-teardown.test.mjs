@@ -286,6 +286,20 @@ function makeTestContext({
     ...(ioFor ? { ioFor } : {}),
     ...(hostName ? { hostName } : {}),
   });
+  const nativeProfile = process.env.USERPROFILE;
+  if (ctx.local.os === "windows" && nativeProfile) {
+    const local = ctx.local;
+    ctx.local = {
+      ...local,
+      exec(argv, opts = {}) {
+        if (argv[1] === "-e" && argv[2]?.includes("LANE_TRUST_PUBLISH")) {
+          // Let PowerShell use the real Windows profile while Lane targets the fixture's trust store.
+          return local.exec(argv, { ...opts, env: { ...opts.env, USERPROFILE: nativeProfile } });
+        }
+        return local.exec(argv, opts);
+      },
+    };
+  }
   return { ctx, streams };
 }
 
@@ -1601,7 +1615,8 @@ process.exit(res.status ?? 1);
         { hooks: false, keepBranch: true, checked: true },
       ),
     );
-    expect(mainErr.message).toBe(`Refusing to clean up the main worktree at '${repoDir}'`);
+    const gitRoot = await runGit(io, repoDir, ["rev-parse", "--show-toplevel"]);
+    expect(mainErr.message).toBe(`Refusing to clean up the main worktree at '${gitRoot}'`);
     expect(existsSync(repoDir)).toBe(true);
 
     await expectLaneError(() =>
@@ -1724,7 +1739,7 @@ process.exit(res.status ?? 1);
 });
 
 describe("removeLane: remote lanes", () => {
-  test.each([false, true])("failed remote add rolls back in bounded exec calls (trusted worktree: %s)", async (trusted) => {
+  test.each([["false", false], ["true", true]])("failed remote add rolls back in bounded exec calls (trusted worktree: %s)", async (_label, trusted) => {
     const base = await makeTempDir();
     const home = join(base, "home");
     const projects = join(base, "projects & check's");
@@ -1745,11 +1760,20 @@ describe("removeLane: remote lanes", () => {
     const exec = driver.exec.bind(driver);
     let trips = 0;
     const commandLengths = [];
-    driver.exec = (host, argv, opts) => {
+    const publisherOutput = [];
+    const nativeProfile = process.env.USERPROFILE;
+    driver.exec = async (host, argv, opts) => {
       expect(host).toBe("remote");
       trips++;
-      commandLengths.push(buildExecLine("windows", argv, opts?.env).length);
-      return exec(host, argv, opts);
+      const stagedOnWindows = io.os === "windows" && nativeProfile && argv[2]?.includes("createDecipheriv");
+      // The home probe uses the remote fixture. An encrypted payload starts PowerShell with the native profile.
+      const execOpts = stagedOnWindows
+        ? { ...opts, env: { ...opts?.env, USERPROFILE: nativeProfile } }
+        : opts;
+      commandLengths.push(buildExecLine("windows", argv, execOpts?.env).length);
+      const result = await exec(host, argv, execOpts);
+      if (stagedOnWindows && result.stdout.trim()) publisherOutput.push(result.stdout.trim());
+      return result;
     };
     await removeLane(
       ctx,
@@ -1761,7 +1785,7 @@ describe("removeLane: remote lanes", () => {
     expect(await localBranchExists(io, repoDir, branch)).toBe(false);
     expect(await worktreeList(io, repoDir)).toHaveLength(1);
     if (trusted) {
-      expect(JSON.parse(await readFile(trustPath, "utf8")).projects).toEqual({ [repoDir]: {} });
+      expect(JSON.parse(await readFile(trustPath, "utf8")).projects, publisherOutput.join("\n")).toEqual({ [repoDir]: {} });
     } else {
       expect(existsSync(trustPath)).toBe(false);
     }
@@ -2799,13 +2823,15 @@ describe("deferred teardown (caller inside lane window and _teardown command)", 
     const identity = await captureWorktreeIdentity(io, wt, { repo: repoDir });
     const driver = createTestDriver();
     const { ctx: idCtx, streams: idStreams } = makeTestContext({ cwd: repoDir, home, driver });
+    const mismatch = io.os === "windows"
+      ? [`--admin-dir=${identity.adminDir}-different`]
+      : [`--device=${(identity.device ?? 0) + 1}`, `--inode=${(identity.inode ?? 0) + 999}`];
     const mismatchCode = await main(
       [
         "_teardown",
         `--worktree=${wt}`,
         `--repo=${repoDir}`,
-        `--device=${(identity.device ?? 0) + 1}`,
-        `--inode=${(identity.inode ?? 0) + 999}`,
+        ...mismatch,
         "--checked",
       ],
       idCtx,
@@ -3255,7 +3281,9 @@ describe("round 2 regression coverage", () => {
     const capturedArgv = JSON.parse(await waitForFile(recordFile));
     expect(capturedArgv.join(" ")).not.toContain("ANTHROPIC_API_KEY");
     expect(capturedArgv.join(" ")).not.toContain("dummy-aaaa");
-    expect(capturedArgv.join(" ")).toContain(customXdg);
+    const agentEnvFlag = capturedArgv.find((arg) => arg.startsWith("--agent-env="));
+    expect(agentEnvFlag).toBeDefined();
+    expect(JSON.parse(agentEnvFlag.slice("--agent-env=".length)).XDG_CONFIG_HOME).toBe(customXdg);
 
     const fastArgv = capturedArgv.map((a) => (a.startsWith("--delay-ms=") ? "--delay-ms=0" : a));
     expect(await main(fastArgv, ctx)).toBe(0);
@@ -3315,7 +3343,8 @@ describe("round 2 regression coverage", () => {
 
     const capturedArgv = JSON.parse(await waitForFile(recordFile));
     const wtFlag = capturedArgv.find((a) => a.startsWith("--worktree="));
-    expect(wtFlag).toBe(`--worktree=${wt}`);
+    const gitRoot = await runGit(io, wt, ["rev-parse", "--show-toplevel"]);
+    expect(wtFlag).toBe(`--worktree=${gitRoot}`);
 
     const fastArgv = capturedArgv.map((a) => (a.startsWith("--delay-ms=") ? "--delay-ms=0" : a));
     expect(await main(fastArgv, ctx)).toBe(0);
@@ -3333,8 +3362,13 @@ describe("round 2 regression coverage", () => {
     const originalIdentity = await captureWorktreeIdentity(io, wt, { repo: repoDir });
 
     const keptOld = join(base, "held-old-wt-inode");
-    await rename(wt, keptOld);
-    await runGit(io, repoDir, ["worktree", "prune"]);
+    if (io.os === "windows") {
+      // Keep the original Git admin record registered so Git assigns the replacement a different one.
+      await runGit(io, repoDir, ["worktree", "move", wt, keptOld]);
+    } else {
+      await rename(wt, keptOld);
+      await runGit(io, repoDir, ["worktree", "prune"]);
+    }
     await worktreeAdd(io, repoDir, { path: wt, branch: "feat-swap-new", base: "main", createBranch: true });
     const replacementIdentity = await captureWorktreeIdentity(io, wt, { repo: repoDir });
     expect(
@@ -3355,8 +3389,10 @@ describe("round 2 regression coverage", () => {
         `--worktree=${wt}`,
         `--repo=${repoDir}`,
         `--branch=feat-swap`,
-        `--device=${originalIdentity.device}`,
-        `--inode=${originalIdentity.inode}`,
+        ...(io.os === "windows" ? [] : [
+          `--device=${originalIdentity.device}`,
+          `--inode=${originalIdentity.inode}`,
+        ]),
         `--admin-dir=${originalIdentity.adminDir}`,
         `--common-dir=${originalIdentity.commonDir}`,
       ],
@@ -3416,7 +3452,7 @@ describe("round 2 regression coverage", () => {
         expectedIdentity: {
           device: (id.device ?? 0) + 1,
           inode: (id.inode ?? 0) + 1,
-          adminDir: id.adminDir,
+          adminDir: io.os === "windows" ? `${id.adminDir}-different` : id.adminDir,
           commonDir: id.commonDir,
         },
       }),

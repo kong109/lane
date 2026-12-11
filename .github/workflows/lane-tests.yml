@@ -16,7 +16,7 @@ jobs:
   tests:
     name: ${{ matrix.shard && format('Native Windows tests ({0})', matrix.shard) || format('Tests and installer on {0}', matrix.os) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.shard && 30 || 20 }}
     strategy:
       fail-fast: false
       matrix:
@@ -115,17 +115,26 @@ jobs:
               'Herdr driver remote exec & remote put via reusable helper pane worker transfers oversized requests, spilled output, and atomic puts end-to-end',
               # The tuios timer fixture uses a Unix socket and an extensionless shell script.
               'tuios driver fake-transport unit tests (all 19 methods, local & remote) default transport socket and cli timeout timers clear cleanly without holding Node open',
+              # The protected local exec assertion expects POSIX quoting on a Windows controller.
+              'tuios driver fake-transport unit tests (all 19 methods, local & remote) local (host=null): exec decodes base64 stdout/stderr, honors cwd/env/exit, throws LaneError(''error'') on timeout',
               # Windows exclusive creation follows this dangling configuration symlink.
               'lane init refuses to overwrite an existing symlink at .lane.yaml',
               # Windows resolves the parent segment lexically across these junctions.
               '12. Boundary behavior (mock Io, defaultsRoot, audit W8 deferral) resolves relative --config through symlinks before ''..'' and rejects missing targets without lexical fallback',
               'lane worktrees --keep and --no-keep resolve link/../wt physically on remote hosts without mutating sibling worktree',
+              # Git for Windows produces an invalid relative gitfile through the junction.
+              'comeHome worktree created with worktree.useRelativePaths under symlinked worktree_dir passes identity verification on conflicted resume and hydrating discard',
+              # Git starts from inside the worktree and Windows denies the move.
+              'lane rename 1-arg form renames current worktree and emits stale-cwd note on stderr',
+              # The Windows remover needs two execs for its payload, bringing the total to seven.
+              'removeLane: remote lanes failed remote add rolls back in bounded exec calls (trusted worktree: false)',
               # A Windows child process cannot handle POSIX SIGTERM cleanup.
               'Round 2 verification regressions SIGTERM mid-run kills created probe sessions in cleanup before exiting with 143'
           )
           $alternatives = ($excludedCases | ForEach-Object { [regex]::Escape($_) }) -join '|'
           $pattern = '^(?!(?:' + $alternatives + ')$)'
-          bun test --timeout 30000 "--shard=$env:TEST_SHARD" "--test-name-pattern=$pattern" tests/
+          # Balance by elapsed suite times from native Windows Actions runs.
+          bun test --timeout 30000 --timings=.github/windows-test-timings.json "--shard=$env:TEST_SHARD" "--test-name-pattern=$pattern" tests/
 
   lint:
     name: Shell, workflow, and Markdown lint

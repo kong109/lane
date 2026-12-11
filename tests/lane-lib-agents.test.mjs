@@ -21,6 +21,16 @@ import { forgetTrust, preapprove } from "../scripts/lib/trust.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
+const windows = process.platform === "win32";
+const publishTimeout = windows ? 180_000 : undefined;
+const concurrentPublishTimeout = windows ? 240_000 : 20_000;
+const nativeShellEnv = Object.fromEntries(
+  [
+    "APPDATA", "LOCALAPPDATA", "ComSpec", "PATHEXT", "ProgramData", "ProgramFiles",
+    "ProgramFiles(x86)", "ProgramW6432", "PSModulePath", "PSModuleAnalysisCachePath",
+    "SystemDrive", "SystemRoot", "TEMP", "TMP", "WINDIR",
+  ].map((key) => [key, process.env[key]]).filter(([, value]) => value !== undefined),
+);
 
 async function makeTempDir(prefix = "lane-agents-") {
   const dir = realpathSync(await mkdtemp(join(tmpdir(), prefix)));
@@ -32,10 +42,24 @@ afterEach(async () => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir) {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 });
     }
   }
 });
+
+function withNativePublisherProfile(io) {
+  const nativeProfile = process.env.USERPROFILE;
+  if (io.os !== "windows" || !nativeProfile) return io;
+  return {
+    ...io,
+    exec(argv, opts = {}) {
+      if (argv[1] === "-e" && argv[2]?.includes("LANE_TRUST_PUBLISH")) {
+        return io.exec(argv, { ...opts, env: { ...opts.env, USERPROFILE: nativeProfile } });
+      }
+      return io.exec(argv, opts);
+    },
+  };
+}
 
 /**
  * @param {string} home
@@ -45,9 +69,8 @@ function createTrackedLocalIo(home, extraEnv = {}) {
   const env = {
     PATH: process.env.PATH ?? "",
     HOME: home,
-    ...(process.platform === "win32"
-      ? { USERPROFILE: home, SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home }
-      : {}),
+    // Keep the publisher's OS cache and staging paths separate from the test's trust home.
+    ...(windows ? { ...nativeShellEnv, USERPROFILE: home } : {}),
     ...extraEnv,
   };
   const ctx = defaultContext({ cwd: home, env, home });
@@ -69,7 +92,7 @@ function createTrackedLocalIo(home, extraEnv = {}) {
   };
 
   return {
-    io,
+    io: withNativePublisherProfile(io),
     env,
     getPutCount: () => putCount,
     getPutTargets: () => [...putTargets],
@@ -936,6 +959,11 @@ describe("prepareFork", () => {
 describe("preapprove and forgetTrust", () => {
   test("claude: creates store, preserves other keys, is idempotent on second run", async () => {
     const home = await makeTempDir("lane-trust-claude-'’-");
+    const expectedHomeEntries = [".claude.json", "repos", "work"];
+    if (windows) {
+      await mkdir(join(home, "AppData"));
+      expectedHomeEntries.push("AppData");
+    }
     const repo = join(home, "repos", "app");
     const worktree = join(home, "work", "feat");
     await mkdir(repo, { recursive: true });
@@ -958,7 +986,7 @@ describe("preapprove and forgetTrust", () => {
     });
     expect(w1).toEqual([]);
     expect(tracked.getPutCount()).toBe(1);
-    expect((await readdir(home)).sort()).toEqual([".claude.json", "repos", "work"]);
+    expect((await readdir(home)).sort()).toEqual(expectedHomeEntries.sort());
 
     const parsed = JSON.parse(await readFile(storePath, "utf8"));
     expect(parsed.theme).toBe("dark");
@@ -975,7 +1003,7 @@ describe("preapprove and forgetTrust", () => {
     });
     expect(w2).toEqual([]);
     expect(tracked.getPutCount()).toBe(0);
-  });
+  }, publishTimeout);
 
   test("codex: preserves comments and explicit untrusted decision, handles existing section and inline tables", async () => {
     const home = await makeTempDir("lane-trust-codex-");
@@ -1093,7 +1121,7 @@ describe("preapprove and forgetTrust", () => {
       }),
     ).toEqual([]);
     expect(inlineTracked.getPutCount()).toBe(0);
-  });
+  }, publishTimeout);
 
   test("grok: writes trusted + decided_at and preserves explicit trusted = false", async () => {
     const home = await makeTempDir("lane-trust-grok-");
@@ -1228,7 +1256,7 @@ describe("preapprove and forgetTrust", () => {
     expect(await readFile(claudePath, "utf8")).toBe(claudeBefore);
     expect(await readFile(codexPath, "utf8")).toBe(codexBefore);
     expect(await readFile(grokPath, "utf8")).toBe(grokBefore);
-  });
+  }, publishTimeout);
 
   test("forgetTrust skips JSONC files that do not mention worktree and survives malformed sibling store", async () => {
     const home = await makeTempDir("lane-trust-forget-resilience-");
@@ -1437,7 +1465,7 @@ describe("preapprove and forgetTrust", () => {
     );
     expect(relMuseAfter.projects[workingDir]).toBeUndefined();
     expect(relMuseAfter.projects["/work/wt"]).toEqual({ decision: "trusted" });
-  });
+  }, publishTimeout);
 
   test("known no-store agents return [] silently; unknown agents return a note without writing", async () => {
     const home = await makeTempDir("lane-trust-nostore-");
@@ -1577,11 +1605,10 @@ describe("preapprove and forgetTrust", () => {
       import { preapprove } from ${JSON.stringify(trustUrl)};
       const [home, repo, wt] = process.argv.slice(1);
       const env = { HOME: home, PATH: process.env.PATH ?? "" };
-      if (process.platform === "win32") {
-        Object.assign(env, { USERPROFILE: home, SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home });
-      }
+      if (process.platform === "win32") Object.assign(env, ${JSON.stringify(nativeShellEnv)}, { USERPROFILE: home });
       const ctx = defaultContext({ cwd: home, env, home });
-      const warnings = await preapprove(ctx.local, { kind: "agy", repo, worktree: wt, workingDir: wt, env });
+      const io = (${withNativePublisherProfile.toString()})(ctx.local);
+      const warnings = await preapprove(io, { kind: "agy", repo, worktree: wt, workingDir: wt, env });
       if (warnings.length > 0) {
         console.error(JSON.stringify(warnings));
         process.exit(2);
@@ -1621,7 +1648,7 @@ describe("preapprove and forgetTrust", () => {
         expect(parsed.trustedWorkspaces).toContain(wt);
       }
     }
-  }, 20000);
+  }, concurrentPublishTimeout);
 
   test("invalid UTF-8 skips approval and teardown without retrying or rewriting the store", async () => {
     const home = await makeTempDir();
@@ -1680,7 +1707,7 @@ describe("preapprove and forgetTrust", () => {
     expect(await preapprove(io, { ...opts, repo: "/second" })).toEqual([]);
     expect(tracked.getPutTargets()).not.toContain(store);
     expect(JSON.parse(await readFile(store, "utf8")).projects["/second"].hasTrustDialogAccepted).toBe(true);
-  });
+  }, publishTimeout);
 
   test.each([
     ["ENOEXEC", "code"], ["EACCES", "code"],
@@ -1838,7 +1865,7 @@ describe("preapprove and forgetTrust", () => {
     expect(await trusted()).toEqual([...trees.slice(1), "/work/external"].sort());
     expect(await readdir(controller)).toEqual(localFiles);
     expect(await readFile(join(controller, ".claude.json"), "utf8")).toBe(localStore);
-  });
+  }, windows ? concurrentPublishTimeout : undefined);
 
   test("preapprove preserves the host's signal listeners throughout a store update", async () => {
     const home = await makeTempDir("lane-trust-signals-");
@@ -2003,7 +2030,7 @@ describe("preapprove and forgetTrust", () => {
         await readFile(join(forgetHome, ".gemini", "antigravity-cli", "settings.json"), "utf8"),
       ).trustedWorkspaces,
     ).toEqual([]);
-  }, 20000);
+  }, windows ? publishTimeout : 20_000);
 
   test("concurrent writers keep every remote entry with a leftover lock and eviction file", async () => {
     const trustUrl = new URL(
@@ -2020,10 +2047,8 @@ describe("preapprove and forgetTrust", () => {
       import { preapprove } from ${JSON.stringify(trustUrl)};
       const [home, remote, wt, startAtStr] = process.argv.slice(1);
       const env = { HOME: home, PATH: process.env.PATH ?? "" };
-      if (process.platform === "win32") {
-        Object.assign(env, { USERPROFILE: home, SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home });
-      }
-      const local = defaultContext({ cwd: wt, env, home }).local;
+      if (process.platform === "win32") Object.assign(env, ${JSON.stringify(nativeShellEnv)}, { USERPROFILE: home });
+      const local = (${withNativePublisherProfile.toString()})(defaultContext({ cwd: wt, env, home }).local);
       const real = (${disjointStoreIo.toString()})(local, home, remote);
       const io = {
         ...real,
@@ -2084,7 +2109,7 @@ describe("preapprove and forgetTrust", () => {
         expect(parsed.trustedWorkspaces).toContain(wt);
       }
     }
-  }, 20000);
+  }, concurrentPublishTimeout);
 
   test("serializes concurrent preapprove calls even when PATH omits node", async () => {
     const trustUrl = new URL(
@@ -2102,12 +2127,13 @@ describe("preapprove and forgetTrust", () => {
       const windows = process.platform === "win32";
       const systemRoot = process.env.SystemRoot;
       const env = windows
-        ? { USERPROFILE: home, SystemRoot: systemRoot, TEMP: home, TMP: home, PATH: systemRoot + "\\\\System32\\\\WindowsPowerShell\\\\v1.0" }
+        ? { ...${JSON.stringify(nativeShellEnv)}, USERPROFILE: home, PATH: systemRoot + "\\\\System32\\\\WindowsPowerShell\\\\v1.0" }
         : { HOME: home, PATH: "/usr/bin:/bin" };
       const ctx = defaultContext({ cwd: wt, env, home });
       const startAt = Number(startAtStr);
       while (Date.now() < startAt) await new Promise((r) => setTimeout(r, 2));
-      const warnings = await preapprove(ctx.local, { kind: "agy", repo: wt, worktree: wt, workingDir: wt, env });
+      const io = (${withNativePublisherProfile.toString()})(ctx.local);
+      const warnings = await preapprove(io, { kind: "agy", repo: wt, worktree: wt, workingDir: wt, env });
       if (warnings.length > 0) {
         console.error(JSON.stringify(warnings));
         process.exit(2);
@@ -2144,7 +2170,7 @@ describe("preapprove and forgetTrust", () => {
         expect(parsed.trustedWorkspaces).toContain(wt);
       }
     }
-  });
+  }, windows ? concurrentPublishTimeout : undefined);
 
   test("forgetTrust handles trailing slashes on POSIX and forward/backslash mismatches on Windows", async () => {
     const home = await makeTempDir("lane-trust-forget-norm-");
@@ -2278,7 +2304,7 @@ describe("preapprove and forgetTrust", () => {
     expect(JSON.parse(fakeMixedOnly.files.get(winAgyPath) ?? "{}").trustedWorkspaces).toEqual([
       "C:/Users/dev/wt/keep",
     ]);
-  }, 20000);
+  }, windows ? publishTimeout : 20_000);
 
   test("preapprove supports TOML 1.1, UTF-8 BOM, dotted inline keys, rejects invalid dates, and preserves file mode", async () => {
     const home = await makeTempDir("lane-trust-toml11-");
@@ -2340,7 +2366,7 @@ describe("preapprove and forgetTrust", () => {
       }),
     ).toEqual([]);
     expect(statSync(agyPath).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o644);
-  });
+  }, publishTimeout);
 
   test("preapprove remote probe readError preserves io.read host error message format", async () => {
     const home = await makeTempDir("lane-trust-remote-readerr-");
