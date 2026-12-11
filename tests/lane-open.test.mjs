@@ -24,8 +24,11 @@ import {
   writeLane,
   writePointer,
 } from "../scripts/lib/lanes.mjs";
+import { withNativePublisherProfile } from "./helpers/windows-publisher-fixture.mjs";
 
 const FIXED_NOW = new Date("2026-05-01T12:00:00.000Z");
+const windows = process.platform === "win32";
+const windowsIntegrationTimeout = windows ? 60_000 : undefined;
 
 const GIT_ENV = {
   ...process.env,
@@ -102,8 +105,14 @@ async function createHarness(rootDir, opts = {}) {
     PATH: process.env.PATH ?? "/usr/bin:/bin",
     HOME: homeDir,
     USERPROFILE: homeDir,
-    ...(process.platform === "win32"
-      ? { SystemRoot: process.env.SystemRoot, TEMP: rootDir, TMP: rootDir }
+    ...(windows
+      ? {
+          SystemRoot: process.env.SystemRoot,
+          APPDATA: process.env.APPDATA,
+          LOCALAPPDATA: process.env.LOCALAPPDATA,
+          TEMP: process.env.TEMP ?? rootDir,
+          TMP: process.env.TMP ?? rootDir,
+        }
       : {}),
     XDG_CONFIG_HOME: join(rootDir, ".xdg-config"),
     XDG_STATE_HOME: join(rootDir, ".xdg-state"),
@@ -113,7 +122,7 @@ async function createHarness(rootDir, opts = {}) {
   };
 
   function makeContext(cwd, streamSink) {
-    return defaultContext({
+    const ctx = defaultContext({
       cwd,
       home: homeDir,
       env: baseEnv,
@@ -138,6 +147,8 @@ async function createHarness(rootDir, opts = {}) {
       },
       ...(opts.contextOverrides ?? {}),
     });
+    ctx.local = withNativePublisherProfile(ctx.local);
+    return ctx;
   }
 
   async function run(argv, cwd) {
@@ -255,7 +266,7 @@ describe("lane open local lifecycle, focus, background, headless, and untracked 
       });
 
       const res = await h.run(["open", "feat-alpha"], repo);
-      expect(res.code).toBe(0);
+      expect(res.code, res.stderr).toBe(0);
       expect(res.stderr).toBe("");
       expect(res.stdout).toBe(
         `✓ Opened Rex window for 'feat-alpha'\n  Worktree: ${wt}\n`,
@@ -274,7 +285,7 @@ describe("lane open local lifecycle, focus, background, headless, and untracked 
       expect(updated.launch).toEqual({ at: FIXED_NOW.toISOString(), prompted: false });
       expect(updated.headless).toBe(false);
     });
-  });
+  }, windowsIntegrationTimeout);
 
   test("focuses an alive lane without reopening, and respects -b/--background on alive and closed lanes", async () => {
     await withTempDir(async (tmp) => {
@@ -826,7 +837,7 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
 
       const subCwd = join(repo, "backend");
       const plain = await h.run(["open", "mono-wt"], subCwd);
-      expect(plain.code).toBe(0);
+      expect(plain.code, plain.stderr).toBe(0);
       expect(existsSync(join(wt, "backend", ".env"))).toBe(false);
       expect(existsSync(join(wt, "backend", "hook-ran.txt"))).toBe(false);
       expect(h.driver.calls.open[0].opts.cwd).toBe(posix.join(wt, "backend"));
@@ -835,7 +846,7 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
         ["open", "--new", "--force-files", "--run-hooks", "mono-wt"],
         subCwd,
       );
-      expect(withFlags.code).toBe(0);
+      expect(withFlags.code, withFlags.stderr).toBe(0);
       expect(withFlags.stdout).toContain("Running setup commands...\n");
       expect(withFlags.stdout).toContain("✓ Setup complete\n");
       expect(withFlags.stdout).toContain("✓ Opened Rex window for 'mono-wt'");
@@ -856,7 +867,7 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
       expect(rootVar).toBe(await realpath(repo));
       expect(cfgVar).toBe(await realpath(join(wt, "backend")));
     });
-  });
+  }, windowsIntegrationTimeout);
 
   test("--config loads alternate config file and --mux selects another driver", async () => {
     await withTempDir(async (tmp) => {

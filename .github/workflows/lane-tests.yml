@@ -106,6 +106,25 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: |
+          # Windows PowerShell needs its own module path when launched through Bun or Node.
+          Remove-Item Env:PSModulePath, Env:PSModuleAnalysisCachePath -ErrorAction SilentlyContinue
+          $hashProbe = @'
+          const { spawnSync } = require("node:child_process");
+          const { createHash } = require("node:crypto");
+          const { readFileSync } = require("node:fs");
+          const script = "[Console]::Write((Get-FileHash -LiteralPath 'package.json' -Algorithm SHA256 -ErrorAction Stop).Hash)";
+          const args = ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
+          const result = spawnSync("powershell.exe", args, { encoding: "utf8", timeout: 60000 });
+          const expected = createHash("sha256").update(readFileSync("package.json")).digest("hex");
+          if (result.error) throw result.error;
+          if (result.status !== 0 || result.stdout.trim().toLowerCase() !== expected) {
+            throw new Error(`Windows PowerShell hash probe failed (${result.status}): ${result.stderr.trim()}`);
+          }
+          console.log("Windows PowerShell Get-FileHash matches Node SHA-256.");
+          '@
+          node -e $hashProbe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
           # Bun matches the describe and test titles joined by spaces.
           $excludedCases = @(
               # Both socket-backed stdin cases emitted the unexpanded branch on Windows.

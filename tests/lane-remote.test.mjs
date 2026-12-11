@@ -23,6 +23,9 @@ import {
   writePointer,
 } from "../scripts/lib/lanes.mjs";
 import { shellQuote } from "../scripts/lib/session.mjs";
+import { withNativePublisherProfile } from "./helpers/windows-publisher-fixture.mjs";
+
+const windows = process.platform === "win32";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -135,6 +138,17 @@ function makeContext(opts) {
   const drivers = opts.drivers ?? { rex: defaultDriver };
   const env = {
     PATH: process.env.PATH ?? "",
+    HOME: opts.home,
+    ...(windows
+      ? {
+          USERPROFILE: opts.home,
+          SystemRoot: process.env.SystemRoot,
+          APPDATA: process.env.APPDATA,
+          LOCALAPPDATA: process.env.LOCALAPPDATA,
+          TEMP: process.env.TEMP,
+          TMP: process.env.TMP,
+        }
+      : {}),
     REX_BLOCK: "block-1",
     ...(opts.env ?? {}),
   };
@@ -150,6 +164,7 @@ function makeContext(opts) {
     },
     ...(opts.overrides ?? {}),
   });
+  ctx.local = withNativePublisherProfile(ctx.local);
   return { ctx, streams, driver: drivers.rex ?? defaultDriver, drivers };
 }
 
@@ -635,6 +650,9 @@ describe("lane remote pull", () => {
     expect(existsSync(expectedLocalWt)).toBe(true);
     expect(existsSync(hookMarker)).toBe(true);
     expect(existsSync(remoteWt)).toBe(false);
+    const trust = JSON.parse(await readFile(join(home, ".claude.json"), "utf8"));
+    const repoRoot = git(localRepo, ["rev-parse", "--show-toplevel"]);
+    expect(trust.projects[repoRoot]?.hasTrustDialogAccepted).toBe(true);
 
     const localLane = await readLane(ctx.local, expectedLocalWt);
     expect(localLane).not.toBeNull();
@@ -650,7 +668,7 @@ describe("lane remote pull", () => {
     const pointers = await listPointers(ctx);
     expect(pointers.some((p) => p.handle === "feat-pull" && p.host === "local")).toBe(true);
     expect(pointers.some((p) => p.handle === "feat-pull" && p.host === "box")).toBe(false);
-  });
+  }, windows ? 60_000 : undefined);
 
   test("respects --no-hooks and continues with warning when startSession fails", async () => {
     const root = await makeTempDir();

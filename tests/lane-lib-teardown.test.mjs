@@ -23,6 +23,7 @@ import { EXIT, LaneError } from "../scripts/lib/errors.mjs";
 import {
   gitDir,
   localBranchExists,
+  normalizeGitPath,
   worktreeAdd,
   worktreeList,
 } from "../scripts/lib/git.mjs";
@@ -50,6 +51,7 @@ import {
 } from "../scripts/lib/teardown.mjs";
 import { preapprove } from "../scripts/lib/trust.mjs";
 import { writeExecutableFixture } from "./helpers/executable-fixture.mjs";
+import { withNativePublisherProfile } from "./helpers/windows-publisher-fixture.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -168,6 +170,7 @@ function cleanEnv(extra = {}) {
       typeof v === "string" &&
       !k.startsWith("LANE_") &&
       !k.startsWith("WORKREX_") &&
+      !/^PSModule(?:Path|AnalysisCachePath)$/i.test(k) &&
       k !== "XDG_CONFIG_HOME" &&
       k !== "XDG_STATE_HOME" &&
       k !== "CLAUDE_CONFIG_DIR" &&
@@ -286,20 +289,7 @@ function makeTestContext({
     ...(ioFor ? { ioFor } : {}),
     ...(hostName ? { hostName } : {}),
   });
-  const nativeProfile = process.env.USERPROFILE;
-  if (ctx.local.os === "windows" && nativeProfile) {
-    const local = ctx.local;
-    ctx.local = {
-      ...local,
-      exec(argv, opts = {}) {
-        if (argv[1] === "-e" && argv[2]?.includes("LANE_TRUST_PUBLISH")) {
-          // Let PowerShell use the real Windows profile while Lane targets the fixture's trust store.
-          return local.exec(argv, { ...opts, env: { ...opts.env, USERPROFILE: nativeProfile } });
-        }
-        return local.exec(argv, opts);
-      },
-    };
-  }
+  ctx.local = withNativePublisherProfile(ctx.local);
   return { ctx, streams };
 }
 
@@ -3747,8 +3737,8 @@ describe("round 3 regression coverage", () => {
 
     const museTrustPath = join(home, ".config", "muse", "trust.json");
     const agyTrustPath = join(home, ".gemini", "antigravity-cli", "settings.json");
-    const museBefore = await readFile(museTrustPath, "utf8");
-    const agyBefore = await readFile(agyTrustPath, "utf8");
+    const museBefore = Object.keys(JSON.parse(await readFile(museTrustPath, "utf8")).projects);
+    const agyBefore = JSON.parse(await readFile(agyTrustPath, "utf8")).trustedWorkspaces;
     expect(museBefore).toContain(logicalWt);
     expect(museBefore).toContain(canonicalWt);
     expect(agyBefore).toContain(logicalWt);
@@ -3795,14 +3785,14 @@ describe("round 3 regression coverage", () => {
 
     const capturedArgv = JSON.parse(await waitForFile(recordFile));
     const wtFlag = capturedArgv.find((a) => a.startsWith("--worktree="));
-    expect(wtFlag).toBe(`--worktree=${logicalWt}`);
+    expect(wtFlag).toBe(`--worktree=${normalizeGitPath(logicalWt)}`);
 
     const fastArgv = capturedArgv.map((a) => (a.startsWith("--delay-ms=") ? "--delay-ms=0" : a));
     expect(await main(fastArgv, ctx)).toBe(0);
 
     expect(existsSync(realWt)).toBe(false);
-    const museAfter = await readFile(museTrustPath, "utf8");
-    const agyAfter = await readFile(agyTrustPath, "utf8");
+    const museAfter = Object.keys(JSON.parse(await readFile(museTrustPath, "utf8")).projects);
+    const agyAfter = JSON.parse(await readFile(agyTrustPath, "utf8")).trustedWorkspaces;
     expect(museAfter).not.toContain(logicalWt);
     expect(museAfter).not.toContain(canonicalWt);
     expect(agyAfter).not.toContain(logicalWt);
@@ -3830,8 +3820,8 @@ describe("round 3 regression coverage", () => {
     const brokenLink = join(workspace, "dangling");
     await symlink(join(base, "missing-target"), brokenLink, "dir");
 
-    expect(resolveLocalWorktreePath(workspace, "link/../topic")).toBe(realpathSync(intendedWt));
-    expect(resolveLocalWorktreePath(workspace, "link/child")).toBe(join(workspace, "link", "child"));
+    expect(resolveLocalWorktreePath(workspace, "link/../topic")).toBe(normalizeGitPath(realpathSync(intendedWt)));
+    expect(resolveLocalWorktreePath(workspace, "link/child")).toBe(normalizeGitPath(join(workspace, "link", "child")));
     expect(() => resolveLocalWorktreePath(workspace, "dangling/../topic")).toThrow(LaneError);
 
     const driver = createTestDriver();
@@ -3886,7 +3876,7 @@ describe("round 3 regression coverage", () => {
       env: cleanEnv({ HOME: home, XDG_CONFIG_HOME: "" }),
     });
     const defaultMuseTrust = join(home, ".config", "muse", "trust.json");
-    expect(await readFile(defaultMuseTrust, "utf8")).toContain(wtSync);
+    expect(JSON.parse(await readFile(defaultMuseTrust, "utf8")).projects[wtSync]).toBeDefined();
 
     const driver = createTestDriver();
     const laneSync = makeLaneRecord({
@@ -3909,7 +3899,7 @@ describe("round 3 regression coverage", () => {
       { lane: laneSync, worktree: wtSync, branch: "feat-empty-xdg-sync", host: "local" },
       { hooks: false, keepBranch: false, checked: true },
     );
-    expect(await readFile(defaultMuseTrust, "utf8")).not.toContain(wtSync);
+    expect(JSON.parse(await readFile(defaultMuseTrust, "utf8")).projects[wtSync]).toBeUndefined();
 
     // Deferred path
     const wtDef = await createWorktreeFixture(io, repoDir, "feat-empty-xdg-def");
@@ -3919,7 +3909,7 @@ describe("round 3 regression coverage", () => {
       worktree: wtDef,
       env: cleanEnv({ HOME: home, XDG_CONFIG_HOME: "" }),
     });
-    expect(await readFile(defaultMuseTrust, "utf8")).toContain(wtDef);
+    expect(JSON.parse(await readFile(defaultMuseTrust, "utf8")).projects[wtDef]).toBeDefined();
 
     const recorderScript = join(base, "record-empty-xdg.mjs");
     const recordFile = join(base, "empty-xdg-argv.json");
@@ -3964,6 +3954,6 @@ describe("round 3 regression coverage", () => {
     expect(capturedArgv.join(" ")).toContain('--agent-env={"XDG_CONFIG_HOME":""}');
     const fastArgv = capturedArgv.map((a) => (a.startsWith("--delay-ms=") ? "--delay-ms=0" : a));
     expect(await main(fastArgv, defCtx)).toBe(0);
-    expect(await readFile(defaultMuseTrust, "utf8")).not.toContain(wtDef);
+    expect(JSON.parse(await readFile(defaultMuseTrust, "utf8")).projects[wtDef]).toBeUndefined();
   });
 });

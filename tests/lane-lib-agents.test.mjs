@@ -18,6 +18,7 @@ import {
 import { defaultContext } from "../scripts/lib/context.mjs";
 import { LaneError } from "../scripts/lib/errors.mjs";
 import { forgetTrust, preapprove } from "../scripts/lib/trust.mjs";
+import { withNativePublisherProfile } from "./helpers/windows-publisher-fixture.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -27,7 +28,7 @@ const concurrentPublishTimeout = windows ? 240_000 : 20_000;
 const nativeShellEnv = Object.fromEntries(
   [
     "APPDATA", "LOCALAPPDATA", "ComSpec", "PATHEXT", "ProgramData", "ProgramFiles",
-    "ProgramFiles(x86)", "ProgramW6432", "PSModulePath", "PSModuleAnalysisCachePath",
+    "ProgramFiles(x86)", "ProgramW6432",
     "SystemDrive", "SystemRoot", "TEMP", "TMP", "WINDIR",
   ].map((key) => [key, process.env[key]]).filter(([, value]) => value !== undefined),
 );
@@ -46,20 +47,6 @@ afterEach(async () => {
     }
   }
 });
-
-function withNativePublisherProfile(io) {
-  const nativeProfile = process.env.USERPROFILE;
-  if (io.os !== "windows" || !nativeProfile) return io;
-  return {
-    ...io,
-    exec(argv, opts = {}) {
-      if (argv[1] === "-e" && argv[2]?.includes("LANE_TRUST_PUBLISH")) {
-        return io.exec(argv, { ...opts, env: { ...opts.env, USERPROFILE: nativeProfile } });
-      }
-      return io.exec(argv, opts);
-    },
-  };
-}
 
 /**
  * @param {string} home
