@@ -3,8 +3,7 @@ import path from "node:path";
 /**
  * Prompt-submission hooks for the agent CLIs that keep them in JSON. Each CLI
  * runs the Lane command when the user submits a prompt and writes the event as
- * JSON on the command's stdin. This module only computes: the caller reads and
- * writes the files.
+ * JSON on the command's stdin.
  *
  * Vibe keeps its hooks in `~/.vibe/hooks.toml` (event `pre_agent`), which is
  * not JSON, so it has no entry here.
@@ -13,8 +12,7 @@ import path from "node:path";
  * @typedef {Record<string, unknown>} Json
  */
 
-/** The file name Lane uses in a directory of hook files, where it owns the whole file. */
-const LANE_FILE = "lane-prompt-submit.json";
+const LANE_OWNED_HOOK_FILE = "lane-prompt-submit.json";
 
 /** Kiro requires a name on every hook. */
 const KIRO_HOOK_NAME = "lane-prompt-submit";
@@ -43,9 +41,9 @@ const LOCATIONS = Object.freeze({
     homeDir: ".gemini",
     file: Object.freeze(["settings.json"]),
   }),
-  copilot: Object.freeze({ dirEnv: "COPILOT_HOME", homeDir: ".copilot", file: Object.freeze(["hooks", LANE_FILE]) }),
-  grok: Object.freeze({ dirEnv: "GROK_HOME", homeDir: ".grok", file: Object.freeze(["hooks", LANE_FILE]) }),
-  "kiro-cli": Object.freeze({ dirEnv: null, homeDir: ".kiro", file: Object.freeze(["hooks", LANE_FILE]) }),
+  copilot: Object.freeze({ dirEnv: "COPILOT_HOME", homeDir: ".copilot", file: Object.freeze(["hooks", LANE_OWNED_HOOK_FILE]) }),
+  grok: Object.freeze({ dirEnv: "GROK_HOME", homeDir: ".grok", file: Object.freeze(["hooks", LANE_OWNED_HOOK_FILE]) }),
+  "kiro-cli": Object.freeze({ dirEnv: null, homeDir: ".kiro", file: Object.freeze(["hooks", LANE_OWNED_HOOK_FILE]) }),
 });
 
 /**
@@ -61,7 +59,6 @@ const GROUPED_EVENT = Object.freeze({
   gemini: "BeforeAgent",
 });
 
-/** Copilot's camelCase event, which sends camelCase fields. */
 const COPILOT_EVENT = "userPromptSubmitted";
 
 /**

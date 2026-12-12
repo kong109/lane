@@ -72,7 +72,6 @@ async function startRex(rexBin) {
   );
   for (const dir of Object.values(dirs)) mkdirSync(dir);
 
-  // Use the same loader and binding as the installer.
   copyFileSync(LUA, join(dirs.config, "lane-dashboard.lua"));
   writeFileSync(join(dirs.config, "init.lua"), 'require("lane-dashboard")\nrex.bind("shift+cmd+k", "lane_dashboard")\n');
 

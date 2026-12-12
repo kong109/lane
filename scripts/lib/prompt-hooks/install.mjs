@@ -3,7 +3,7 @@ import { access, lstat, mkdir, readFile, rename, unlink, writeFile } from "node:
 import { createHash, randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join } from "node:path";
 import { agyPath, updateAgy } from "./antigravity.mjs";
-import { extension } from "./extensions.mjs";
+import { extension, MARKER } from "./extensions.mjs";
 import { museChanges } from "./muse.mjs";
 import { submitPath, updateSubmit } from "./submit.mjs";
 
@@ -113,7 +113,7 @@ export async function configure({ home, env }, kind, action, dryRun = false) {
     if (!changes) return { status: "unavailable", note: "No supported submission event" };
     const code = await readFile(new URL("./record.mjs", import.meta.url), "utf8");
     const existing = await snapshot(recorder);
-    if (enabled && existing !== null && !existing.startsWith("// lane-prompt-hook v1\n")) throw new Error("Custom recorder");
+    if (enabled && existing !== null && existing.split(/\r?\n/, 1)[0] !== MARKER) throw new Error("Custom recorder");
     const files = changes.files;
     const toggle = { path: flag, content: enabled ? json({ command, digest: changes.digest }) : null };
     if (enabled) files.unshift({ path: recorder, content: code }, toggle);

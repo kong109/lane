@@ -5,7 +5,6 @@ import { AGY_EVENT, AGY_HOOK_NAME, agyPath, updateAgy } from "../scripts/lib/pro
 const COMMAND = "'/opt/lane/node' '/opt/lane/record-prompt.mjs' agy";
 const OTHER_COMMAND = "'/opt/lane-old/node' '/opt/lane-old/record-prompt.mjs' agy";
 
-/** A hooks file a user wrote by hand, in the shape agy's documentation shows. */
 function userConfig() {
   return {
     "my-linter-hook": {

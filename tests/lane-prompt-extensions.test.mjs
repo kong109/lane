@@ -10,7 +10,6 @@ import { extension } from "../scripts/lib/prompt-hooks/extensions.mjs";
 const NODE = spawnSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).stdout.trim();
 const PROMPT = 'fix  the "parser"\n  keep $HOME and `ticks` — ünïcode';
 
-/** Appends what it was started with, so a test can read back exactly what the plugin sent. */
 const RECORDER = `const { appendFileSync } = require("node:fs");
 let stdin = "";
 process.stdin.setEncoding("utf8");
@@ -41,7 +40,6 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** Writes the plugin where `extension` says and loads it as its harness would. */
 async function load(kind, input = {}) {
   const plugin = extension(kind, { home, env: {}, node: NODE, recorder, ...input });
   mkdirSync(dirname(plugin.path), { recursive: true });
@@ -49,7 +47,6 @@ async function load(kind, input = {}) {
   return (await import(pathToFileURL(plugin.path).href)).default;
 }
 
-/** Waits for `count` recorder runs and returns what each one received. */
 async function recorded(count) {
   for (let waited = 0; waited < 10_000; waited += 25) {
     const lines = existsSync(out) ? readFileSync(out, "utf8").trim().split("\n").filter(Boolean) : [];
@@ -64,7 +61,6 @@ async function recorded(count) {
   throw new Error(`recorder ran fewer than ${count} times`);
 }
 
-/** The part of the Pi and OMP extension API the plugin uses. */
 function agent(sessionId = "session-1") {
   const handlers = new Map();
   return {
@@ -146,7 +142,6 @@ describe.each(["pi", "omp"])("%s plugin", (kind) => {
 });
 
 describe("opencode plugin", () => {
-  /** OpenCode 2 passes `setup` a context whose session domain registers hooks and reads sessions. */
   function v2(sessions) {
     const hooks = new Map();
     const ctx = {
@@ -161,7 +156,6 @@ describe("opencode plugin", () => {
     return { ctx, prompt: (sessionID, text) => hooks.get("prompt")({ sessionID, messageID: "msg_1", prompt: { text, files: [] }, delivery: "steer" }) };
   }
 
-  /** OpenCode 1 passes `server` an SDK client and reads hooks from the object it returns. */
   function v1(sessions) {
     return { client: { session: { get: async ({ path }) => ({ data: sessions[path.id] && { id: path.id, ...sessions[path.id] } }) } } };
   }

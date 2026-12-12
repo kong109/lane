@@ -58,11 +58,15 @@ local function working_dir(block_id)
   return (report.foreground or {}).cwd or (report.child or {}).cwd
 end
 
-local function dashboard_command(ctx, extra)
-  local server = type(ctx.server) == "table" and ctx.server.label or ctx.server
+local function dashboard_command(cwd, extra)
   local command = { LANE, "dashboard" }
   -- A launchd or systemd server may lack the user's bin directories.
-  if package.config:sub(1, 1) ~= "\\" or (server and server ~= "") then
+  -- A Mac client can open the layer on a native Windows or WSL server.
+  local windows = package.config:sub(1, 1) == "\\"
+  if cwd and cwd ~= "" then
+    windows = cwd:match("^/?%a:[/\\]") or cwd:match("^\\\\")
+  end
+  if not windows then
     command = { "sh", "-c",
       'export PATH="$HOME/.local/bin:$PATH:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin"; exec "$@"',
       LABEL, LANE, "dashboard" }
@@ -84,7 +88,6 @@ rex.action{
   keywords = "lane worktrees agents dashboard",
   args = { args = "array?" },
   run = function(ctx, args)
-    local command = dashboard_command(ctx, args.args)
     local view, err = rex.session.view{}
     if view == nil then
       error(err, 0)
@@ -93,6 +96,9 @@ rex.action{
     if window == nil then
       error("no window to open the dashboard in", 0)
     end
+    local origin = ctx.block_id or window.focused_block_id
+    local cwd = origin and working_dir(origin)
+    local command = dashboard_command(cwd, args.args)
     local existing, existing_layer = find_block(window, function(block)
       return block.label == LABEL
     end)
@@ -104,12 +110,11 @@ rex.action{
       rex.session.close_layer{ layer_id = existing_layer.layer_id }
     end
 
-    local options = { command = command }
-    if ctx.block_id ~= nil then
-      options.cwd = working_dir(ctx.block_id)
+    local options = { command = command, cwd = cwd }
+    if origin ~= nil then
       -- The dashboard's own block is the focused one while it runs, so it
       -- learns here which pane it was opened from.
-      options.env = { LANE_REX_ORIGIN_BLOCK = ctx.block_id }
+      options.env = { LANE_REX_ORIGIN_BLOCK = origin }
     end
 
     local layer, layer_err = rex.session.new_layer{

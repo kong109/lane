@@ -13,10 +13,8 @@ const COMMAND = "'/synthetic/bin/lane' prompt-hook 'muse'";
 const OTHER_HOOKS = normalize("/synthetic/it/managed-hooks.json");
 const USER_HANDLER = { type: "command", command: "/synthetic/bin/user-audit" };
 
-/** A synthetic host: the files Muse would read, in memory. */
 function host(files = {}, env = {}) {
   const store = new Map(Object.entries(files).map(([path, value]) => [path, typeof value === "string" ? value : json(value)]));
-  /** Applies what `museChanges` asks for and returns it. */
   const apply = async (enabled, command = COMMAND) => {
     const changes = await museChanges({ home: HOME, env, command, enabled, read: async (path) => store.get(path) ?? null });
     for (const { path, content } of changes) {
@@ -28,7 +26,6 @@ function host(files = {}, env = {}) {
   return {
     install: (command) => apply(true, command),
     uninstall: (command) => apply(false, command),
-    /** Edits the settings as the user would between two lane runs. */
     editSettings: (edit) => {
       const settings = JSON.parse(store.get(SETTINGS));
       edit(settings);
@@ -44,7 +41,6 @@ function json(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-/** The commands Muse would run on a prompt from `doc`, a settings or hooks file. */
 function commands(doc) {
   return (doc.hooks?.UserPromptSubmit ?? []).flatMap((group) => group.hooks.map((handler) => handler.command));
 }
@@ -226,7 +222,6 @@ describe("refuses to guess", () => {
   });
 });
 
-// Runs the installed Muse CLI offline (echo provider) in a temporary home: LANE_MUSE_E2E=1 bun test tests/lane-prompt-muse.test.mjs
 describe.skipIf(process.env.LANE_MUSE_E2E !== "1")("Muse Code itself", () => {
   test("runs the installed hook with the prompt on stdin and the pane variables", async () => {
     const root = mkdtempSync(join(tmpdir(), "lane-prompt-muse-test-"));

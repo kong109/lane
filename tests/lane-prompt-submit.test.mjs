@@ -10,7 +10,6 @@ const OTHER = "/usr/local/bin/audit-prompt";
 
 const KINDS = /** @type {const} */ (["claude", "codex", "gemini", "copilot", "grok", "kiro-cli"]);
 
-/** What each CLI's file holds when Lane's hook is the only thing in it. */
 const ONLY_LANE = {
   claude: { hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: LANE }] }] } },
   codex: { hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: LANE }] }] } },
@@ -23,7 +22,6 @@ const ONLY_LANE = {
   },
 };
 
-/** A file the user already filled, with nothing of Lane's in it. */
 const USER_CONFIG = {
   claude: {
     permissions: { allow: ["Bash(ls:*)"], deny: ["Read(./.env)"] },
@@ -310,7 +308,7 @@ describe("a hook file on disk", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  /** Does what the caller does: read the file, update it, write it back. @param {string} kind @param {boolean} enabled */
+  /** @param {string} kind @param {boolean} enabled */
   function apply(kind, enabled) {
     const file = /** @type {string} */ (submitPath(kind, { home, env: {} }));
     let config = {};

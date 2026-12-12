@@ -7,7 +7,7 @@
  */
 import path from "node:path";
 
-const MARKER = "// lane-prompt-hook v1";
+export const MARKER = "// lane-prompt-hook v1";
 
 /**
  * @typedef {object} ExtensionInput

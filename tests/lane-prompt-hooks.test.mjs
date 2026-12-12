@@ -129,3 +129,10 @@ test("Antigravity records repeated turns once each, skipping follow-up model cal
   }
   expect((await history("agy")).map(e => e.text)).toEqual(["continue", "continue"]);
 });
+
+test("a recorder checked out with Windows line endings supports another agent", () => {
+  ok("install", "claude");
+  writeFileSync(recorder, readFileSync(recorder, "utf8").replace(/\r?\n/g, "\r\n"));
+  expect(ok("install", "pi")[0].status).toBe("installed");
+  expect(ok("status", "claude")[0].status).toBe("installed");
+});

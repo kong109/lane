@@ -7,16 +7,12 @@ import path from "node:path";
  * `<config>` is `$XDG_CONFIG_HOME` or `~/.config`. A hook in its `hooks` member runs with a
  * scrubbed environment (HOME, PATH, PWD, TERM, MUSE_SESSION_ID, MUSE_THREAD_ID), so it cannot
  * tell which pane it runs in. Only hooks in the one file that `managed_hooks_path` names also
- * receive the variables listed in `managed_hooks_env_vars`. Lane therefore keeps a hooks file
- * of its own and points `managed_hooks_path` at it. When that setting already names another
- * file, Lane leaves it alone and adds its hook to `hooks` in settings.json, without pane
- * variables.
+ * receive the variables listed in `managed_hooks_env_vars`.
  *
  * `UserPromptSubmit` sends this JSON on stdin: `cwd`, `hook_event_name`, `model`,
  * `permission_mode`, `prompt`, `session_id`, `transcript_path` (null in 1.4.28), `turn_id`.
  */
 
-/** The variables that tell the hook which multiplexer pane the prompt came from. */
 export const MUSE_PANE_ENV_VARS = Object.freeze([
   "REX_BLOCK",
   "TMUX_PANE",
