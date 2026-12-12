@@ -222,7 +222,7 @@ async function resolveScope(context, { all, worktrees }) {
  * @param {Set<string>} unreachable
  * @returns {Promise<Map<Lane, AgentObservation>>}
  */
-async function observeLanes(context, lanes, unreachable) {
+export async function observeLanes(context, lanes, unreachable) {
   /** @type {Map<string, { mux: Lane["mux"], host: string, lanes: Array<Lane & { session: string }> }>} */
   const groups = new Map();
 
