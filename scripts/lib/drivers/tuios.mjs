@@ -1609,6 +1609,7 @@ function sleep(ms, signal) {
  *   env?: Record<string, string | undefined>,
  *   now?: () => Date,
  *   defaultSession?: string | null,
+ *   warn?: (line: string) => void,
  *   timings?: Partial<typeof DEFAULT_TIMINGS>,
  *   hostOsByHost?: Map<string, string> | Record<string, string>,
  *   mkdirParent?: (dir: string) => Promise<void>,
@@ -1998,8 +1999,6 @@ export function createDriver(deps = {}) {
     return { shellName, expectsPrompt, markedWindows };
   }
 
-  class PromptTimeoutError extends LaneError {}
-
   /**
    * @param {string | null} host
    * @param {string} session
@@ -2008,32 +2007,38 @@ export function createDriver(deps = {}) {
    */
   async function waitForPrompt(host, session, windowId, signal) {
     const deadline = Date.now() + timings.promptTimeoutMs;
-    let probeFailed = false;
+    // Bound the entire probe, including a remote connection, without cancelling the send.
+    const timeout = AbortSignal.timeout(timings.promptTimeoutMs);
+    const probeSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     while (!signal?.aborted) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) break;
       try {
-        const win = await transport.call(host, "get-window", { session, window: windowId }, { signal, timeoutMs: remaining });
+        const win = await transport.call(host, "get-window", { session, window: windowId }, {
+          signal: probeSignal, timeoutMs: remaining,
+        });
         let atPrompt = win?.at_prompt;
         // An attached client can omit the daemon's pane metadata.
         if (win?.revision === undefined && atPrompt === undefined) {
           const timeoutMs = deadline - Date.now();
           if (timeoutMs <= 0 || signal?.aborted) break;
-          const listing = await transport.call(host, "list-windows", { session }, { signal, timeoutMs });
+          const listing = await transport.call(host, "list-windows", { session }, { signal: probeSignal, timeoutMs });
           atPrompt = extractWindows(listing).find((entry) => extractWindowId(entry) === windowId)?.at_prompt;
         }
-        probeFailed = false;
         if (atPrompt === true && Date.now() <= deadline) return;
-      } catch (err) {
-        if (isNotFoundRpcError(err)) throw err;
-        probeFailed = true;
+      } catch {
+        // Retry only the readiness check until the deadline.
       }
       const delay = Math.min(timings.readyPollMs, deadline - Date.now());
       if (delay > 0) await sleep(delay, signal);
     }
     if (!signal?.aborted) {
-      const reason = probeFailed ? "readiness probe failed" : "shell reported no prompt mark";
-      throw new PromptTimeoutError("error", `tuios window "${windowId}" ${reason} within ${timings.promptTimeoutMs}ms`);
+      const warn = deps.warn ?? console.warn;
+      try {
+        warn(`Warning: tuios window "${windowId}" shell was not at its prompt after ${timings.promptTimeoutMs}ms. Sending the start command anyway.`);
+      } catch {
+        // A diagnostic must not prevent submission.
+      }
     }
   }
 
@@ -3221,9 +3226,6 @@ export function createDriver(deps = {}) {
           try {
             await typePaneStartup(ref.host, sessionName, newWindowId, runCmd, filteredEnv, shell, hostOs);
           } catch (err) {
-            if (err instanceof PromptTimeoutError) {
-              await transport.call(ref.host, "close-window", { session: sessionName, window: newWindowId }).catch(() => {});
-            }
             throw wrapTransportError(err, "tuios split pane startup failed");
           }
         }

@@ -4401,60 +4401,39 @@ test("a mark in the initial listing survives a failed probe for that pane only",
   expect(calls.filter((c) => c.verb === "send-keys").map((c) => c.params.window)).toEqual(["plain", "marked"]);
 });
 
-test("pane startup timeout skips the stalled pane and keeps the empty window-mode parent", async () => {
-  const windows = new Set();
-  let parent = null;
+test("a missing prompt warns once at the deadline and submits once without rollback", async () => {
+  const warnings = [];
+  const sends = [];
   const { transport, calls } = createFakeTransport({
     call(_host, verb, params) {
-      if (verb === "get-option") return { value: "auto" };
-      if (verb === "new-session") {
-        parent = params.name;
-        return { session: parent, session_id: "p" };
-      }
-      if (verb === "list-sessions") {
-        return { sessions: parent ? [{ name: parent, id: "p", window_count: windows.size, attached: false }] : [] };
-      }
-      if (verb === "new-window" || verb === "split-window") {
-        const id = verb === "new-window" ? "ready" : "stalled";
-        windows.add(id);
-        return { window_id: id };
-      }
-      if (verb === "close-window") windows.delete(params.window);
-      if (verb === "kill-session" && params.session === parent) parent = null;
-      if (verb === "list-windows") {
-        return { windows: [{ window_id: "ready", at_prompt: true }, { window_id: "stalled", at_prompt: false }] };
-      }
-      if (verb === "get-window") return { revision: 1, at_prompt: params.window === "ready" };
-      return {};
-    },
-  });
-  const driver = createDriver({ transport, timings: { promptTimeoutMs: 30, readyPollMs: 1, shellSettleMs: 0 } });
-  await expect(driver.open(null, {
-    name: "451-timeout", parentSession: "451-parent", cwd: "/work", mode: "window",
-    windows: [{ panes: [{ run: "echo first" }, { split: "horizontal", run: "echo second" }] }],
-  })).rejects.toThrow(/stalled.*no prompt mark.*30\s?ms/i);
-  expect(calls.filter(c => c.verb === "send-text" || c.verb === "send-keys").map(c => c.params.window)).toEqual(["ready", "ready"]);
-  expect(windows.size).toBe(0);
-  expect(parent).toBe("451-parent");
-  expect(calls.some((call) => call.verb === "kill-session")).toBe(false);
-});
-
-test("split honors a prompt mark in the daemon listing and closes only the stalled pane", async () => {
-  const { transport, calls } = createFakeTransport({
-    call(_host, verb) {
-      if (verb === "split-window") return { window_id: "child" };
-      if (verb === "get-window") return { window_id: "child" };
-      if (verb === "list-windows") {
-        return { shell: "bash", windows: [{ window_id: "parent", at_prompt: true }, { window_id: "child", at_prompt: false }] };
+      if (verb === "new-window") return { window_id: "slow" };
+      if (verb === "list-windows") return { windows: [{ window_id: "slow", at_prompt: false }] };
+      if (verb === "get-window") return { revision: 1, at_prompt: false };
+      if (verb === "send-text" || verb === "send-keys") {
+        sends.push([verb, params.window, params.text ?? params.keys, Date.now() - start]);
       }
       return {};
     },
   });
-  const driver = createDriver({ transport, timings: { promptTimeoutMs: 30, readyPollMs: 1 } });
-  const parent = encodeRef({ v: 1, kind: "pane", host: null, session: "451-existing", windowId: "parent", workspace: 1 });
-  await expect(driver.split(parent, { cwd: "/work", run: "echo ready" })).rejects.toThrow(/child.*30ms/);
-  expect(calls.filter(c => c.verb === "send-text" || c.verb === "send-keys" || c.verb === "kill-session")).toHaveLength(0);
-  expect(calls.filter(c => c.verb === "close-window").map(c => c.params.window)).toEqual(["child"]);
+  const driver = createDriver({
+    transport,
+    warn: (line) => warnings.push(line),
+    timings: { promptTimeoutMs: 30, readyPollMs: 1, shellSettleMs: 0 },
+  });
+  const start = Date.now();
+  const ref = await driver.open(null, {
+    name: "451-timeout", cwd: "/work", mode: "session", focus: false,
+    windows: [{ panes: [{ run: "echo once" }] }],
+  });
+  expect(decodeRef(ref).windowId).toBe("slow");
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]).toMatch(/warning.*slow.*not at its prompt.*30ms/i);
+  expect(sends.map(([verb, id, value]) => [verb, id, value])).toEqual([
+    ["send-text", "slow", "echo once"],
+    ["send-keys", "slow", "Enter"],
+  ]);
+  expect(sends[0][3]).toBeGreaterThanOrEqual(30);
+  expect(calls.some((c) => c.verb === "kill-session" || c.verb === "close-window")).toBe(false);
 });
 
 test.skipIf(!localTuios.available || process.platform === "win32")(
