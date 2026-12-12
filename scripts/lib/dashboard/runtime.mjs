@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { normalizeGitPath } from "../git.mjs";
 import { LaneError } from "../errors.mjs";
 import { projectOf } from "../lanes.mjs";
+import { agentImages } from "./agent-images.mjs";
 import { loadSettings, saveSettings } from "./settings.mjs";
 
 /**
@@ -12,7 +13,7 @@ import { loadSettings, saveSettings } from "./settings.mjs";
  *   | { type: "paste", text: string }
  *   | { type: "mouse", x: number, y: number, button: "left" | "right" | "up" | "down" }} InputEvent
  * @typedef {{ type: string, row?: Row, event?: InputEvent, key?: string, text?: string }} Effect
- * @typedef {{ x: number, y: number, w: number, h: number, action: string, value?: any }} Hit
+ * @typedef {{ x: number, y: number, w: number, h: number, iconX?: number, action: string, value?: any }} Hit
  * @typedef {{ tab?: "agents" | "worktrees", session?: boolean, diff?: boolean, previewSize?: number, mux?: string }} DashboardOpts
  */
 
@@ -131,31 +132,37 @@ export function carryOver(partial, previous) {
  * @param {any} output
  */
 function createScreen(output) {
+  const icons = new Map();
+  const images = agentImages(icons);
   /** @type {string[]} */
   let shown = [];
   return {
+    icons,
     size: () => ({ width: Math.max(1, output.columns || 80), height: Math.max(1, output.rows || 24) }),
     enter() {
       shown = [];
-      output.write(ENTER);
+      output.write(images.clear() + ENTER);
     },
-    leave: () => output.write(LEAVE),
+    leave: () => output.write(images.clear() + LEAVE),
     /** Forget the last frame, so the next one repaints every line. */
     invalidate() {
       shown = [];
-      output.write("\x1b[2J");
+      output.write(images.clear() + "\x1b[2J");
     },
-    /** @param {string[]} lines @param {number} height */
-    paint(lines, height) {
+    /** @param {string[]} lines @param {number} height @param {Hit[]} hits @param {Row[]} rows */
+    paint(lines, height, hits, rows) {
+      const dirty = new Set();
       let out = "";
       for (let y = 0; y < height; y++) {
         const line = lines[y] ?? "";
         if (line === shown[y]) continue;
+        dirty.add(y);
         shown[y] = line;
         // Erase before writing: after a full-width line the cursor sits on the last column,
         // and erasing from there would take the last character with it.
         out += `\x1b[${y + 1};1H\x1b[0m\x1b[2K${line}`;
       }
+      out += images.paint(hits, rows, dirty);
       if (out) output.write(`\x1b[?2026h${out}\x1b[0m\x1b[?2026l`);
     },
   };
@@ -344,7 +351,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
       frame = { hits, pageSize };
       state.pageSize = pageSize;
       state.previewRows = Math.max(1, (hits.find(hit => hit.action === "preview")?.h ?? 2) - 2);
-      screen.paint(lines, height);
+      screen.paint(lines, height, hits, state.rows);
     } catch (err) {
       finish(1, err);
     }
@@ -924,6 +931,13 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     throw err;
   }
 
+  if (context.env?.REX_BLOCK || context.env?.LANE_REX_ORIGIN_BLOCK) {
+    import("./rex-art.mjs").then(({ loadRexArt }) => loadRexArt(context.env, state.theme?.endsWith("light")))
+      .then(icons => {
+        for (const [kind, png] of icons) screen.icons.set(kind, png);
+        requestRender();
+      }).catch(() => {});
+  }
   ticker = setInterval(requestRender, t.tick);
   later(t.typeahead, () => {
     accepting = true;

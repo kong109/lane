@@ -80,7 +80,7 @@ import { PLAIN, clean } from "./render-text.mjs";
  * @property {Diff | null} [diff]
  * @property {number} [spinner] animation frame; derived from the clock when absent
  *
- * @typedef {{ x: number, y: number, w: number, h: number, action: "row" | "tab" | "key" | "preview" | "file" | "item", value?: number | string }} Hit
+ * @typedef {{ x: number, y: number, w: number, h: number, iconX?: number, action: "row" | "tab" | "key" | "preview" | "file" | "item", value?: number | string }} Hit
  *
  * @typedef {object} Frame everything one render pass shares
  * @property {State} state

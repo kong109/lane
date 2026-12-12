@@ -362,6 +362,8 @@ export function drawTable(frame, area) {
   const lefts = [];
   for (let at = 0, x = area.x + gutter; at < columns.length; x += widths[at] + SPACING, at += 1) lefts.push(x);
 
+  const agent = worktrees ? -1 : columns.findIndex(entry => entry.name === "agent");
+  const iconX = agent >= 0 && widths[agent] >= 5 && lefts[agent] + 5 <= right ? lefts[agent] + 3 : undefined;
   const headerStyle = fg(palette.header, { bold: true });
   columns.forEach(({ column }, at) => {
     const limit = Math.min(right, lefts[at] + widths[at]);
@@ -387,7 +389,7 @@ export function drawTable(frame, area) {
       canvas.restyle(line, { bg: palette.highlightRowBg });
       selectedY = y;
     }
-    frame.hits.push({ ...line, action: "row", value: index });
+    frame.hits.push({ ...line, action: "row", value: index, ...(iconX !== undefined && { iconX }) });
   }
   return { selectedY };
 }
