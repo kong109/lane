@@ -292,6 +292,12 @@ describe("capture", () => {
     expect(cleanCapture(raw)).toBe("a\x1b[31mred\x1b[0mbc\nd31me");
   });
 
+  test("Rex VT gaps become spaces without replaying cursor movement", () => {
+    expect(cleanCapture("bg-under\x1b[8C\x1b[1mTABbright\x1b[0m")).toBe("bg-under        \x1b[1mTABbright\x1b[0m");
+    expect(cleanCapture("a\x1b[Cb\x1b[0Cc\x1b[2Dd")).toBe("a b cd");
+    expect(cleanCapture("a\x1b[999999999Cb")).toBe("ab");
+  });
+
   test("Rex previews preserve syntax colors without changing ordinary captures", async () => {
     const session = encodeRef({
       v: 1, kind: "pane", host: "box", sessionId: "session:s", windowId: "window:w", blockId: "block:b",

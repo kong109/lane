@@ -118,14 +118,21 @@ export function inputFor(event) {
  * @returns {string}
  */
 export function cleanCapture(raw) {
+  // Rex VT represents blank cells with cursor-forward. Bound the total expansion.
+  let remainingSpaces = CAPTURE_LINES * 4096;
   return String(raw ?? "")
     .replace(/\r\n?/g, "\n")
     // OSC, DCS, APC, PM and SOS strings, up to their terminator.
     .replace(/\u001b[\]PX^_][\s\S]*?(?:\u0007|\u001b\\|\u009c|$)/g, "")
-    // CSI sequences other than SGR.
-    .replace(/\u001b\[([0-?]*)([ -/]*)([@-~])/g, (seq, params, mid, final) =>
-      final === "m" && mid === "" && /^[0-9;:]*$/.test(params) ? seq : "",
-    )
+    .replace(/\u001b\[([0-?]*)([ -/]*)([@-~])/g, (seq, params, mid, final) => {
+      if (mid !== "") return "";
+      if (final === "m" && /^[0-9;:]*$/.test(params)) return seq;
+      if (final !== "C" || !/^\d*$/.test(params)) return "";
+      const count = Number(params) || 1;
+      if (count > remainingSpaces) return "";
+      remainingSpaces -= count;
+      return " ".repeat(count);
+    })
     .replace(/\u001b(?!\[[0-9;:]*m)[ -/]*[0-~]?/g, "")
     .replace(/[\u0000-\u0008\u000b-\u001a\u001c-\u001f\u007f-\u009f]/g, "");
 }
