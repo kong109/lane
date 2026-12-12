@@ -95,7 +95,11 @@ async function lane(dir, fields) {
 /** One line of `tmux list-panes`, for pane `%n` on terminal `pts/n`. */
 function pane(n, session, window, command, extra = {}) {
   const { cwd = "/work", title = "box", dead = "0", epoch = EPOCH } = extra;
-  return [epoch, session, window, `%${n}`, dead, `/dev/pts/${n}`, command, "1780444740", "box.example", "box", cwd, title].join("\t");
+  const { sessionName = `session ${session}`, windowName = `tab ${window}` } = extra;
+  return [
+    epoch, session, window, `%${n}`, dead, `/dev/pts/${n}`, command, "1780444740", "box.example", "box",
+    sessionName, windowName, cwd, title,
+  ].join("\t");
 }
 
 function load(mux) {
@@ -119,15 +123,16 @@ test("lists each pane once, in session, window and pane order, and drops a title
   expect(listing.epoch).toBe(EPOCH);
   expect(listing.panes).toEqual([
     {
-      paneId: "%0", windowId: "@0", sessionIds: ["$0"], order: 0, dead: false, tty: "pts/0", command: "bash",
+      paneId: "%0", windowId: "@0", sessionIds: ["$0"], sessionNames: ["session $0"], windowName: "tab @0", order: 0, dead: false, tty: "pts/0", command: "bash",
       cwd: "/work", activeAt: "2026-06-02T23:59:00.000Z", title: "",
     },
     {
-      paneId: "%1", windowId: "@1", sessionIds: ["$0", "$1"], order: 1, dead: false, tty: "pts/1", command: "claude",
+      paneId: "%1", windowId: "@1", sessionIds: ["$0", "$1"], sessionNames: ["session $0", "session $1"],
+      windowName: "tab @1", order: 1, dead: false, tty: "pts/1", command: "claude",
       cwd: "/work/app", activeAt: "2026-06-02T23:59:00.000Z", title: "Fix\tlogin",
     },
     {
-      paneId: "%2", windowId: "@2", sessionIds: ["$1"], order: 2, dead: true, tty: "pts/2", command: "vim",
+      paneId: "%2", windowId: "@2", sessionIds: ["$1"], sessionNames: ["session $1"], windowName: "tab @2", order: 2, dead: true, tty: "pts/2", command: "vim",
       cwd: null, activeAt: "2026-06-02T23:59:00.000Z", title: "",
     },
   ]);
@@ -297,6 +302,40 @@ test("finds tmux agents no lane started, ties each to its lane or worktree and m
   expect((await load()).agents.map(row => row.current)).toEqual([false, false, true, true]);
 }, 30000);
 
+test("names each tmux agent's session and window, for the pane its reference reads", async () => {
+  const app = await repo("app");
+  const one = tree(app, "one");
+  const two = tree(app, "two");
+  const moved = `tmux:window:@1:%1:${EPOCH}`;
+  const linked = `tmux:session:$1:%2:${EPOCH}`;
+  const restarted = "tmux:pane:%1:%1:999-1";
+  await lane(one, { handle: "one", mux: "tmux", session: moved, extraWindows: [restarted] });
+  await lane(two, { handle: "two", mux: "tmux", session: linked });
+  for (const session of [moved, linked, restarted]) {
+    seenBy.set(session, { state: "unknown", changedAt: null, activeAt: NOW, now: NOW, app: "claude" });
+  }
+  context.cwd = app;
+  // %1 has left the window its lane's reference names, and %2 sits in a window two sessions share.
+  const print = windowName => [
+    pane(9, "$0", "@1", "bash"),
+    pane(1, "$0", "@5", "claude", { sessionName: "main", windowName, cwd: "/tmp/a\tb", title: "x\ty" }),
+    pane(2, "$0", "@2", "claude", { sessionName: "main", windowName: "shared" }),
+    pane(2, "$1", "@2", "claude", { sessionName: "mirror", windowName: "shared" }),
+    pane(3, "$1", "@3", "codex", { sessionName: "mirror", windowName: "", cwd: app }),
+  ].join("\n");
+  const names = async () => Object.fromEntries((await load("tmux")).agents.map(row => [row.session, [row.sessionName, row.tabName]]));
+  tmux = print("build");
+
+  expect(await names()).toEqual({
+    [moved]: ["main", "build"],
+    [restarted]: [undefined, undefined],
+    [linked]: ["mirror", "shared"],
+    [`tmux:pane:%3:%3:${EPOCH}`]: ["mirror", undefined],
+  });
+  tmux = print("release");
+  expect((await names())[moved]).toEqual(["main", "release"]);
+}, 30000);
+
 test("asks tmux only when it is in use, and stays quiet where no server runs", async () => {
   const app = await repo("app");
   context.cwd = app;
@@ -355,7 +394,7 @@ test.skipIf(!hasTmux)("reads a real tmux server, and closing a found agent close
     encoding: "utf8", env: { ...process.env, TMUX: "", SHELL: "/bin/sh" },
   }).trim();
   try {
-    run("new-session", "-d", "-s", "main", "-x", "120", "-y", "40", "-c", app, "/bin/sh");
+    run("new-session", "-d", "-s", "main", "-n", "build", "-x", "120", "-y", "40", "-c", app, "/bin/sh");
     const shell = run("display-message", "-p", "-t", "main", "#{pane_id}");
     const claude = run("split-window", "-d", "-t", shell, "-c", app, "-P", "-F", "#{pane_id}", join(bin, "claude"));
     const codex = run("split-window", "-d", "-t", shell, "-c", root, "-P", "-F", "#{pane_id}", "/bin/sh", join(bin, "codex"));
@@ -379,9 +418,12 @@ test.skipIf(!hasTmux)("reads a real tmux server, and closing a found agent close
     const ref = id => `tmux:pane:${id}:${id}:${epoch}`;
     const rows = Object.fromEntries(snapshot.agents.map(row => [row.session, row]));
     expect(Object.keys(rows).sort()).toEqual([ref(claude), ref(codex), ref(other)].sort());
-    expect(rows[ref(claude)]).toMatchObject({ mux: "tmux", kind: "claude", path: app, title: "Fix login", current: true, lane: null });
+    expect(rows[ref(claude)]).toMatchObject({
+      mux: "tmux", kind: "claude", path: app, title: "Fix login", current: true, lane: null,
+      sessionName: "main", tabName: "build",
+    });
     expect(rows[ref(codex)]).toMatchObject({ kind: "codex", path: root, current: true });
-    expect(rows[ref(other)]).toMatchObject({ kind: "claude", path: app, current: false });
+    expect(rows[ref(other)]).toMatchObject({ kind: "claude", path: app, current: false, sessionName: "other" });
     expect(snapshot.warnings).toEqual([]);
 
     // The driver acts on a found agent through its reference, and closes only that pane.

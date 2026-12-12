@@ -116,17 +116,19 @@ function seen(state, title, secondsAgo = 60) {
   return { state, changedAt, activeAt: changedAt, now: NOW, title, app: "claude.exe" };
 }
 
-/** One fake Rex server: `sessions` is `{ id: { windowId: { blockId: block } } }`. */
-function rexServer(sessions, current = null) {
+/** One fake Rex server: `sessions` is `{ id: { windowId: { blockId: block } } }`, `labels` names ids. */
+function rexServer(sessions, current = null, labels = {}) {
   const blocks = new Map(Object.values(sessions).flatMap(windows => Object.values(windows)).flatMap(Object.entries));
   return args => {
     const [verb, noun] = args;
     if (verb === "whoami") return { session_id: current };
-    if (verb === "ls") return { sessions: Object.keys(sessions).map(session_id => ({ session_id })) };
+    if (verb === "ls") return { sessions: Object.keys(sessions).map(session_id => ({ session_id, label: labels[session_id] })) };
     if (verb === "session" && noun === "inspect") {
       return {
+        label: labels[args[2]],
         windows: Object.entries(sessions[args[2]]).map(([window_id, inside]) => ({
           window_id,
+          label: labels[window_id],
           layers: [{ blocks: Object.keys(inside).map(block_id => ({ block_id, creator_name: "com.superlogical.terminal" })) }],
         })),
       };
@@ -254,6 +256,89 @@ test("finds Rex agents that no lane started and ties each to its worktree", asyn
     expect(shown.agents.map(row => row.id)).toEqual(snapshot.agents.map(row => row.id));
     expect(shown.worktrees.map(row => row.id)).toEqual(snapshot.worktrees.map(row => row.id));
   }
+}, 30000);
+
+test("names each agent's Rex session and tab from its own host, and follows renames", async () => {
+  const app = await repo("app");
+  const one = tree(app, "one");
+  const projects = join(root, "projects");
+  const far = await repo("projects/far", "org/far");
+  const farTree = tree(far, "far-topic");
+  const primary = ref("s1", "w1", "b1");
+  const extra = ref("s1", "w2", "b2");
+  const farPrimary = ref("s1", "w1", "b1", "box-rex");
+  // Made while the host had another Rex name, so this host's listing says nothing about it.
+  const stale = ref("s1", "w2", "b7", "old-rex");
+  await lane(one, { handle: "one", session: primary, extraWindows: [extra] });
+  await lane(farTree, { host: "box", project: "org/far", handle: "far-topic", session: farPrimary, extraWindows: [stale] });
+  await pointer("far", { handle: "far-topic", project: "org/far", host: "box", mux: "rex", worktree: farTree });
+  for (const session of [primary, extra, farPrimary, stale]) seenBy.set(session, seen("working", "Work"));
+  const hosts = { box: { projects, os: "linux", rex: "box-rex" } };
+  context.config = async () => ({ hosts });
+  context.ioFor = async () => ({ os: "linux", exec: (argv, opts) => context.local.exec(argv, opts) });
+  const labels = { s1: "lane work", w1: "editor", w2: "review", s2: "", w3: null };
+  const farLabels = { s1: "far away", w1: "far editor", w2: "far \x1b[31mside\x1b[0m\x07" };
+  const servers = {
+    local: rexServer({
+      s1: { w1: { b1: {}, b3: { program: "claude", cwd: app } }, w2: { b2: {} } },
+      s2: { w3: { b4: { program: "codex", cwd: app } } },
+    }, null, labels),
+    "box-rex": rexServer({
+      s1: { w1: { b1: {} }, w2: { b7: { program: "zsh" }, b9: { program: "codex", cwd: far } } },
+    }, null, farLabels),
+  };
+  rex = (args, host) => servers[host ?? "local"](args);
+  context.cwd = app;
+  const names = snapshot => Object.fromEntries(snapshot.agents.map(row => [row.id, [row.sessionName, row.tabName]]));
+
+  const snapshot = await load();
+
+  expect(snapshot.warnings).toEqual([]);
+  expect(names(snapshot)).toEqual({
+    "a:local:b1": ["lane work", "editor"],
+    "a:local:b2": ["lane work", "review"],
+    "a:local:b3": ["lane work", "editor"],
+    "a:local:b4": [undefined, undefined],
+    "a:box:b1": ["far away", "far editor"],
+    "a:box:b7": [undefined, undefined],
+    "a:box:b9": ["far away", "far side"],
+  });
+  const unnamed = snapshot.agents.find(row => row.id === "a:local:b4");
+  expect(unnamed).not.toHaveProperty("sessionName");
+  expect(unnamed).not.toHaveProperty("tabName");
+  expect(snapshot.agents.find(row => row.id === "a:local:b1").session).toBe(primary);
+  expect(snapshot.worktrees.filter(row => "sessionName" in row || "tabName" in row)).toEqual([]);
+
+  labels.s1 = "renamed";
+  labels.w2 = "second look";
+  delete labels.w1;
+
+  expect(names(await load())).toMatchObject({
+    "a:local:b1": ["renamed", undefined],
+    "a:local:b2": ["renamed", "second look"],
+    "a:local:b3": ["renamed", undefined],
+    "a:box:b1": ["far away", "far editor"],
+  });
+}, 30000);
+
+test("carries the session and tab names a driver observes", async () => {
+  const app = await repo("app");
+  await lane(tree(app, "herd"), { handle: "herd", mux: "herdr", session: "herdr-ref" });
+  await lane(tree(app, "tui"), { handle: "tui", mux: "tuios", session: "tuios-ref" });
+  await lane(tree(app, "quiet"), { handle: "quiet", mux: "tuios", session: "quiet-ref" });
+  seenBy.set("herdr-ref", { ...seen("working", "Work"), sessionName: "space\x07", tabName: "agents" });
+  seenBy.set("tuios-ref", { ...seen("working", "Work"), sessionName: "work" });
+  seenBy.set("quiet-ref", seen("working", "Work"));
+  context.cwd = app;
+
+  const { agents } = await load();
+
+  const rows = Object.fromEntries(agents.map(row => [row.handle, row]));
+  expect(rows.herd).toMatchObject({ session: "herdr-ref", sessionName: "space", tabName: "agents" });
+  expect(rows.tui).toMatchObject({ session: "tuios-ref", sessionName: "work" });
+  expect(rows.tui).not.toHaveProperty("tabName");
+  expect(rows.quiet).not.toHaveProperty("sessionName");
+  expect(rows.quiet).not.toHaveProperty("tabName");
 }, 30000);
 
 test("shows each host as it answers, keeps rows when another fails, and never writes to the terminal", async () => {

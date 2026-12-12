@@ -12,7 +12,10 @@ import { buildStatusObservation, decodeRef, encodeRef, rexArgs } from "../driver
  *   windowId: string,
  *   order: number,
  *   terminal: boolean,
- * }} RexBlock one placed block, with its window's position among every window of the server
+ *   sessionName?: string,
+ *   tabName?: string,
+ * }} RexBlock one placed block, with its window's position among every window of the server and the labels
+ *   of the session and window that hold it
  * @typedef {RexBlock & {
  *   session: string,
  *   seen: AgentObservation,
@@ -115,22 +118,25 @@ function blocksOf(window) {
 export async function locateBlocks(call) {
   const listed = await call(["ls", "--json"]);
   const sessions = (Array.isArray(listed) ? listed : listed?.sessions ?? [])
-    .map((session) => session?.session_id ?? session?.id)
-    .filter((id) => typeof id === "string" && id);
+    .map((session) => ({ id: session?.session_id ?? session?.id, label: session?.label }))
+    .filter(({ id }) => typeof id === "string" && id);
   const views = await Promise.all(
-    sessions.map((id) => call(["session", "inspect", id, "--json"]).catch(() => null)),
+    sessions.map(({ id }) => call(["session", "inspect", id, "--json"]).catch(() => null)),
   );
   /** @type {RexBlock[]} */
   const blocks = [];
   let order = 0;
   views.forEach((view, index) => {
+    const { id: sessionId, label } = sessions[index];
+    const sessionName = view?.label ?? label;
     for (const window of view?.windows ?? view?.initial_windows ?? []) {
       const windowId = window?.window_id ?? window?.id;
       if (typeof windowId !== "string") continue;
       for (const block of blocksOf(window)) {
         blocks.push({
-          blockId: block.block_id, sessionId: sessions[index], windowId, order,
+          blockId: block.block_id, sessionId, windowId, order,
           terminal: block.creator_name === undefined || block.creator_name === TERMINAL,
+          sessionName, tabName: window.label,
         });
       }
       order += 1;

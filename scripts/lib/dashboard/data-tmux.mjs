@@ -9,6 +9,8 @@ import { knownKind } from "./data-rex.mjs";
  *   paneId: string,
  *   windowId: string,
  *   sessionIds: string[],
+ *   sessionNames: string[],
+ *   windowName: string,
  *   order: number,
  *   dead: boolean,
  *   tty: string,
@@ -17,7 +19,7 @@ import { knownKind } from "./data-rex.mjs";
  *   activeAt: string | null,
  *   title: string,
  * }} TmuxPane one pane, with its position among every pane of the server; a window linked into several
- *   sessions lists each of them
+ *   sessions lists each of them, `sessionNames` in step with `sessionIds`
  * @typedef {{ epoch: string | null, panes: TmuxPane[] }} TmuxListing `epoch` names the running server
  * @typedef {TmuxPane & {
  *   session: string,
@@ -34,7 +36,9 @@ const SCOPE_SIGIL = { session: "$", window: "@", pane: "%" };
 const NO_SERVER = /no server running|error connecting to|no sessions/i;
 const FORMAT = [
   "#{pid}-#{start_time}", "#{session_id}", "#{window_id}", "#{pane_id}", "#{pane_dead}", "#{pane_tty}",
-  "#{pane_current_command}", "#{window_activity}", "#{host}", "#{host_short}", "#{pane_current_path}", "#{pane_title}",
+  "#{pane_current_command}", "#{window_activity}", "#{host}", "#{host_short}",
+  // The names go ahead of the path and title, so a tab in either of those cannot shift them.
+  "#{session_name}", "#{window_name}", "#{pane_current_path}", "#{pane_title}",
 ].join("\t");
 // Programs that run an agent CLI as a script, so the agent's name is their first argument.
 const RUNNERS = new Set(["node", "nodejs", "bun", "deno", "sh", "bash", "dash", "zsh"]);
@@ -73,21 +77,27 @@ export async function listPanes(call) {
   const panes = new Map();
   let epoch = null;
   for (const line of printed.split(/\r?\n/)) {
-    const [token = "", sessionId, windowId, paneId, dead, tty, command, activity, host, hostShort, cwd, ...rest] =
-      line.split("\t");
+    const [
+      token = "", sessionId, windowId, paneId, dead, tty, command, activity, host, hostShort,
+      sessionName, windowName, cwd, ...rest
+    ] = line.split("\t");
     if (!/^\d+-\d+$/.test(token) || !/^\$\d+$/.test(sessionId) || !/^@\d+$/.test(windowId) || !/^%\d+$/.test(paneId)) {
       continue;
     }
     epoch ??= token;
     const known = panes.get(paneId);
     if (known) {
-      if (!known.sessionIds.includes(sessionId)) known.sessionIds.push(sessionId);
+      if (!known.sessionIds.includes(sessionId)) {
+        known.sessionIds.push(sessionId);
+        known.sessionNames.push(sessionName);
+      }
       continue;
     }
     const title = rest.join("\t");
     const activeSecs = Number(activity);
     panes.set(paneId, {
-      paneId, windowId, sessionIds: [sessionId], order: panes.size, dead: dead === "1",
+      paneId, windowId, sessionIds: [sessionId], sessionNames: [sessionName], windowName, order: panes.size,
+      dead: dead === "1",
       tty: tty.replace(/^\/dev\//, ""), command, cwd: cwd || null,
       activeAt: activeSecs > 0 ? new Date(activeSecs * 1000).toISOString() : null,
       // A pane nothing has named carries the machine's name.
@@ -131,6 +141,22 @@ export function covers(target, pane, epoch) {
 export function panesOf(listing, session) {
   const target = tmuxTarget(session);
   return listing.panes.filter((pane) => covers(target, pane, listing.epoch));
+}
+
+/**
+ * The names of the session and window around the pane a reference reads, wherever that pane is now.
+ *
+ * @param {TmuxListing} listing
+ * @param {string} session
+ * @returns {{ sessionName: string, tabName: string } | undefined}
+ */
+export function namesOf(listing, session) {
+  const target = tmuxTarget(session);
+  if (!target || target.epoch !== listing.epoch) return undefined;
+  const pane = listing.panes.find((listed) => listed.paneId === target.paneId);
+  if (!pane) return undefined;
+  const linked = target.scope === "session" ? pane.sessionIds.indexOf(target.targetId) : -1;
+  return { sessionName: pane.sessionNames[Math.max(linked, 0)], tabName: pane.windowName };
 }
 
 /**

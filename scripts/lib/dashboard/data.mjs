@@ -21,7 +21,8 @@ import { laneStatus } from "../status.mjs";
  */
 
 /**
- * One line of the interactive dashboard: a worktree, or one agent session.
+ * One line of the interactive dashboard: a worktree, or one agent session. An agent row carries the names
+ * its multiplexer gives the session and tab around it, where they are known.
  *
  * @typedef {DashboardRow & {
  *   id: string,
@@ -35,6 +36,8 @@ import { laneStatus } from "../status.mjs";
  *   kind: string | null,
  *   current: boolean,
  *   order: number,
+ *   sessionName?: string,
+ *   tabName?: string,
  *   base: string | null,
  *   checks?: "pending" | "pass" | "fail" | null,
  *   git: { head?: string | null, added: number, deleted: number, branchAdded: number, branchDeleted: number, gone: boolean } | null,
@@ -291,6 +294,8 @@ function holderIndex(rows, cwd) {
  *   current: (mux: string, session: string) => boolean,
  *   order: (mux: string, session: string) => number | undefined,
  * }} Sight `order` places a session among the windows of its multiplexer
+ * @typedef {(mux: string, session: string) => { sessionName?: string, tabName?: string } | undefined} NamesOf
+ *   looks a reference's pane up in the listings read from one host
  * @typedef {{
  *   mux: string,
  *   key: string,
@@ -305,18 +310,42 @@ function holderIndex(rows, cwd) {
  */
 
 /**
+ * @param {string} host
+ * @param {string | null | undefined} rexHost the Rex server `blocks` were listed from
+ * @param {RexBlock[]} blocks
+ * @param {Rex} rex
+ * @param {TmuxScope | null} tmux this machine's panes
+ * @returns {NamesOf}
+ */
+function namesOn(host, rexHost, blocks, rex, tmux) {
+  const placed = new Map(blocks.map(block => [`${block.sessionId}\0${block.blockId}`, block]));
+  return (mux, session) => {
+    if (mux === "rex") {
+      const target = rex.rexTarget(session);
+      return target?.host === rexHost ? placed.get(`${target.sessionId}\0${target.blockId}`) : undefined;
+    }
+    return mux === "tmux" && host === "local" ? tmux?.module.namesOf(tmux.listing, session) : undefined;
+  };
+}
+
+/**
  * @param {Row} owner the worktree the agent works in
  * @param {{ id: string, lane: Lane | null, mux: string, session: string, seen: AgentObservation,
  *   open: boolean | null, launch: Lane["launch"], order: number, kind: string | null }} agent
  * @param {Sight} sight
+ * @param {NamesOf} namesOf
  * @returns {Row}
  */
-function agentRow(owner, { id, lane, mux, session, seen, open, launch, order, kind }, sight) {
+function agentRow(owner, { id, lane, mux, session, seen, open, launch, order, kind }, sight, namesOf) {
+  const listed = namesOf(mux, session);
+  const sessionName = plain(listed?.sessionName ?? seen.sessionName);
+  const tabName = plain(listed?.tabName ?? seen.tabName);
   return {
     ...owner,
     handle: lane?.handle ?? null, window: open, status: laneStatus(seen, launch, sight.now) || "-", stale: false,
     id, lane, mux, session, title: plain(seen.title), elapsed: elapsedSecs(seen, launch, sight.now), kind,
     current: sight.current(mux, session), order,
+    ...(sessionName && { sessionName }), ...(tabName && { tabName }),
   };
 }
 
@@ -326,9 +355,10 @@ function agentRow(owner, { id, lane, mux, session, seen, open, launch, order, ki
  * @param {Found[]} found
  * @param {RexBlock[]} blocks
  * @param {Sight} sight
+ * @param {NamesOf} namesOf
  * @returns {{ worktrees: Row[], agents: Row[] }}
  */
-function buildRows(host, facts, found, blocks, sight) {
+function buildRows(host, facts, found, blocks, sight, namesOf) {
   /** @type {(lane: Lane | null, seen: AgentObservation | null | undefined) => string | null} */
   const kindOf = (lane, seen) => sight.rex.knownKind([seen?.app, lane?.agent]) ?? lane?.agent ?? seen?.app ?? null;
   const orders = new Map(blocks.map(block => [block.blockId, block.order]));
@@ -352,7 +382,7 @@ function buildRows(host, facts, found, blocks, sight) {
         id: `a:${host}:${block ?? session}`, lane, mux: lane.mux, session, seen, open,
         launch: session === lane.session ? lane.launch : null,
         order: orders.get(block) ?? sight.order(lane.mux, session) ?? Number.MAX_SAFE_INTEGER, kind: kindOf(lane, seen),
-      }, sight));
+      }, sight, namesOf));
     }
     const first = agents.find(agent => agent.lane === lane && agent.session === worktree.session);
     return lane && first ? { ...worktree, title: first.title, elapsed: first.elapsed } : worktree;
@@ -373,7 +403,7 @@ function buildRows(host, facts, found, blocks, sight) {
     const row = agentRow(owner, {
       id: `a:${host}:${agent.key}`, lane, mux: agent.mux, session: agent.session, seen: agent.seen, open: true,
       launch: null, order: agent.order, kind: agent.kind,
-    }, sight);
+    }, sight, namesOf);
     agents.push(row);
     // A worktree with no window of its own takes its activity from the agent found working in it.
     if (index >= 0 && owner.session === null && owner.status === "-") {
@@ -576,7 +606,7 @@ export async function refreshWith(context, mux, onSnapshot, baseByProject, { enr
     }
     // A first refresh paints the worktrees at once. Later ones replace a host's rows only when they are complete.
     if (!before?.hosts.has(host)) {
-      memory.hosts.set(host, buildRows(host, facts ?? [], [], [], sight));
+      memory.hosts.set(host, buildRows(host, facts ?? [], [], [], sight, namesOn(host, rexHost, [], rex, tmux)));
       emit();
     }
 
@@ -624,7 +654,7 @@ export async function refreshWith(context, mux, onSnapshot, baseByProject, { enr
     if (rexError && !blocks.length) memory.cwds.set(host, [...new Set([...known, ...cwds])]);
     else if (cwds.length) memory.cwds.set(host, cwds);
     else memory.cwds.delete(host);
-    memory.hosts.set(host, buildRows(host, facts ?? [], found, blocks, sight));
+    memory.hosts.set(host, buildRows(host, facts ?? [], found, blocks, sight, namesOn(host, rexHost, blocks, rex, tmux)));
     const shown = emit();
 
     if (!enrich) return;
