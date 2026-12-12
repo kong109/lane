@@ -1386,6 +1386,16 @@ describe("tmux driver: send, keys, capture, status, watch, alive, rename, focus,
     expect(await driver.capture(ref, { lines: 0 })).toBe("");
   });
 
+  test("a pane launched as /bin/sh goes back to a shell even when tmux reports bash or dash", async () => {
+    for (const shell of ["bash", "dash"]) {
+      const fake = makeFakeRunner(() => ({
+        code: 0, stdout: `${E}\t%5\t0\t99999999\t${shell}\t/bin/sh\t1700000000\t\n`,
+      }));
+      const driver = createDriver({ run: fake.run });
+      expect(await driver.status(`tmux:pane:%5:%5:${E}`)).toBeNull();
+    }
+  });
+
   test("status returns unknown observation with activeAt from window_activity and null when shell is foreground, dead, stale epoch, or gone", async () => {
     const fixedNow = new Date("2026-12-08T12:00:00.000Z");
     const responses = [

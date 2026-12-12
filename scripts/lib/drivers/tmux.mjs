@@ -1124,11 +1124,9 @@ export function createDriver(options = {}) {
     const paneTitle = titleParts.join("\t");
     if (serverEpoch !== ref.epoch || paneId !== ref.paneId || paneDead === "1") return null;
 
-    const shellBase = extractInteractiveShellBase(startCmd);
-    const cur = stripLeadingDash(currentCmd.trim());
-    const nameMatchesShell =
-      shellBase !== null && cur.length > 0 && (shellBase === "" ? KNOWN_SHELLS.has(cur) : cur === shellBase);
-    if (nameMatchesShell && !(await hasForegroundChildOnPid(panePid))) {
+    // tmux can report the executable behind /bin/sh (bash or dash) after an agent exits.
+    const startedInShell = extractInteractiveShellBase(startCmd) !== null;
+    if (startedInShell && KNOWN_SHELLS.has(shellBasename(currentCmd.trim())) && !(await hasForegroundChildOnPid(panePid))) {
       return null;
     }
 
