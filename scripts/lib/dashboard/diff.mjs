@@ -34,6 +34,7 @@ import {
  * or delta output reduced to colour sequences.
  * @typedef {object} Diff
  * @property {DiffMode} mode
+ * @property {string | null} [base] resolved review branch
  * @property {string[]} lines
  * @property {Array<{ path: string, line: number }>} files where each file starts in `lines`; in
  *   patch mode, the current hunk's file
@@ -102,7 +103,7 @@ function requestBudget(io) {
 async function call(io, request) {
   const arg = Buffer.from(JSON.stringify(request), "utf8").toString("base64");
   const res = await io.exec(["node", "-e", HELPER_SCRIPT, "--", arg], { timeoutMs: TIMEOUT_MS });
-  const message = (/** @type {string} */ text) => plainText(text).replace(/\s+/g, " ").trim();
+  const message = (/** @type {string} */ text) => plainText(text.replace(/\s+/g, " ")).trim();
   let reply;
   try {
     reply = JSON.parse(res.stdout);
@@ -203,6 +204,7 @@ async function open(context, diff, session, mode) {
   session.top = reply.top;
   session.hasDelta = reply.hasDelta === true;
   diff.mode = mode;
+  diff.base = reply.base;
   diff.scroll = 0;
   delete diff.comment;
   if (mode === "patch") {

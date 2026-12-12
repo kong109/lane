@@ -158,6 +158,7 @@ describe("WIP and review", () => {
     const { load } = setup(dir);
 
     const diff = await load("review", "stack");
+    expect(diff.base).toBe("stack");
     expect(diff.lines).toContain("+top");
     expect(diff.lines).not.toContain("+stack");
     await expect(load("review", "--output=/tmp/x")).rejects.toThrow('base branch "--output=/tmp/x" not found');

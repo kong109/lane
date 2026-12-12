@@ -101,9 +101,10 @@ function statSpans({ palette }, added, removed) {
  */
 function diffTitle(frame, diff) {
   if (typeof diff.title === "string" && diff.title !== "") return clean(diff.title);
-  const row = frame.state.rows?.[frame.state.index];
-  const name = row ? agentName(row) : "";
-  if (diff.mode === "review") return `Review: ${name} → ${clean(row?.base) || "main"}`;
+  const row = diff.row ?? frame.state.rows?.[frame.state.index];
+  const host = row?.host && row.host !== "local" ? clean(row.host) + "/" : "";
+  const name = row ? host + agentName(row) : "";
+  if (diff.mode === "review") return `Review: ${name} → ${clean(diff.base ?? row?.base) || "main"}`;
   return `WIP: ${name}`;
 }
 

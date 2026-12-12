@@ -128,8 +128,9 @@ function helper() {
     const top = must(git(request.cwd, ["rev-parse", "--show-toplevel"])).toString("utf8").replace(/\r?\n$/, "");
     const chunks = [];
     let skipped = 0;
-    if (request.mode === "review") {
-      chunks.push(must(git(top, [...DIFF, `${reviewBase(top, request.base)}...HEAD`, "--"])));
+    const base = request.mode === "review" ? reviewBase(top, request.base) : null;
+    if (base) {
+      chunks.push(must(git(top, [...DIFF, `${base}...HEAD`, "--"])));
     } else {
       const patch = request.mode === "patch";
       if (patch) {
@@ -148,6 +149,7 @@ function helper() {
     const hasDelta = request.delta && delta(Buffer.alloc(0)) !== null;
     return {
       top,
+      base,
       raw: raw.toString("base64"),
       skipped,
       hasDelta,

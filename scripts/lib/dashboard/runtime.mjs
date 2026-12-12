@@ -580,10 +580,11 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
   /** @param {Row} row @param {"wip" | "review"} mode */
   async function openDiff(row, mode) {
     const target = (diffTarget = { row, base: baseFor(row) });
-    state.diff = { mode, lines: [], files: [], scroll: 0, added: 0, deleted: 0, loading: true };
+    state.diff = { mode, row, lines: [], files: [], scroll: 0, added: 0, deleted: 0, loading: true };
     requestRender();
     try {
       state.diff = await call(() => modules.diff.loadDiff(quiet, row, mux, mode, target.base));
+      state.diff.row = row;
     } catch (err) {
       cwdRoot = null;
       state.diff = null;

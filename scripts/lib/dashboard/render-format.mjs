@@ -46,6 +46,8 @@ import { PLAIN, clean } from "./render-text.mjs";
  * @property {number} [hunkCount]
  * @property {string | null} [comment] the comment being typed, in patch mode
  * @property {boolean} [loading]
+ * @property {Row} [row] worktree whose changes are open
+ * @property {string | null} [base] resolved review branch
  * @property {string} [title] replaces the title derived from the selected row
  * @property {string} [file] the file of the current hunk, in patch mode
  * @property {boolean} [canUndo] false when no hunk has been staged yet

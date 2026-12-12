@@ -475,6 +475,13 @@ describe("diff views", () => {
     `);
   });
 
+  test("the open diff names its worktree and resolved base after selection moves", () => {
+    const row = agent({ host: "box", handle: "topic", base: "main" });
+    const diff = { ...wip, row, mode: "review", base: "origin/develop" };
+    expect(screen({ rows: AGENTS, diff }, 100, 14)).toStartWith("┌ Review: box/topic → origin/develop ");
+    expect(screen({ rows: [], diff: { ...wip, row } }, 100, 14)).toStartWith("┌ WIP: box/topic ");
+  });
+
   test("review names the base and marks its tab", () => {
     const lines = screen({ rows: AGENTS, diff: { ...wip, mode: "review" } }, 100, 14).split("\n");
     expect(lines[0]).toStartWith("┌ Review: fix-auth → main +4 -1 ─");
