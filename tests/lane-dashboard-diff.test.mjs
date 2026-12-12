@@ -33,8 +33,11 @@ beforeAll(() => {
   mkdirSync(scratch);
   writeFileSync(join(bin, "delta"), FAKE_DELTA);
   chmodSync(join(bin, "delta"), 0o755);
-  // Windows does not run a shebang script, so a shim beside it hands the script to node.
-  if (WINDOWS) writeFileSync(join(bin, "delta.cmd"), '@node "%~dp0delta" %*\r\n');
+  if (WINDOWS) {
+    const script = join(bin, "delta.js");
+    writeFileSync(script, FAKE_DELTA);
+    execFileSync(process.execPath, ["build", script, "--compile", "--outfile", join(bin, "delta.exe")]);
+  }
 });
 
 afterAll(() => {

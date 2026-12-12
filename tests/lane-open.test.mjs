@@ -1043,7 +1043,7 @@ describe("lane open multi-worktree batch and remote lane behavior", () => {
       expect(reopenRemote.stdout).toBe("✓ Started remote workspace 'rem-wt' on 'box'\n");
       expect(h.driver.calls.open).toHaveLength(2);
       expect(h.driver.calls.open[1].host).toBe("rex-box");
-      expect(h.driver.calls.open[1].opts.group).toBeUndefined();
+      expect(h.driver.calls.open[1].opts.group).toEqual({ project: "local-repo" });
 
       const remoteIo = await reopenRemote.ctx.ioFor("box", "rex");
       const updatedRemote = await readLane(remoteIo, remoteWt);

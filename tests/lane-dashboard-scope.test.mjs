@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { symlink, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeGitPath } from "../scripts/lib/git.mjs";
@@ -326,8 +326,8 @@ test.skipIf(!hasTmux)("reads a real tmux server, and closing a found agent close
   const app = await repo("app");
   const bin = join(root, "bin");
   await mkdir(bin);
-  // A program named like an agent CLI, and one that a shell runs as a script.
-  await symlink(execFileSync("sh", ["-c", "command -v sleep"], { encoding: "utf8" }).trim(), join(bin, "claude"));
+  // Avoid aliasing a multicall binary such as coreutils through a symlink.
+  await writeFile(join(bin, "claude"), "#!/bin/sh\nsleep 600\n:\n", { mode: 0o755 });
   await writeFile(join(bin, "codex"), "sleep 600\n:\n");
   const socket = join(root, "tmux.sock");
   const run = (...args) => execFileSync("tmux", ["-S", socket, "-f", "/dev/null", ...args], {
@@ -336,10 +336,10 @@ test.skipIf(!hasTmux)("reads a real tmux server, and closing a found agent close
   try {
     run("new-session", "-d", "-s", "main", "-x", "120", "-y", "40", "-c", app, "/bin/sh");
     const shell = run("display-message", "-p", "-t", "main", "#{pane_id}");
-    const claude = run("split-window", "-d", "-t", shell, "-c", app, "-P", "-F", "#{pane_id}", `exec ${join(bin, "claude")} 600`);
-    const codex = run("split-window", "-d", "-t", shell, "-c", root, "-P", "-F", "#{pane_id}", `/bin/sh ${join(bin, "codex")}`);
+    const claude = run("split-window", "-d", "-t", shell, "-c", app, "-P", "-F", "#{pane_id}", join(bin, "claude"));
+    const codex = run("split-window", "-d", "-t", shell, "-c", root, "-P", "-F", "#{pane_id}", "/bin/sh", join(bin, "codex"));
     const sleeper = run("split-window", "-d", "-t", shell, "-c", app, "-P", "-F", "#{pane_id}", "exec sleep 600");
-    const other = run("new-session", "-d", "-s", "other", "-c", app, "-P", "-F", "#{pane_id}", `exec ${join(bin, "claude")} 600`);
+    const other = run("new-session", "-d", "-s", "other", "-c", app, "-P", "-F", "#{pane_id}", join(bin, "claude"));
     run("select-pane", "-t", claude, "-T", "Fix login");
     const epoch = run("display-message", "-p", "#{pid}-#{start_time}");
     context.cwd = app;

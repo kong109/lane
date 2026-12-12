@@ -103,9 +103,7 @@ function helper() {
    */
   function delta(input) {
     const options = { input, maxBuffer: MAX_OUTPUT, windowsHide: true };
-    const res = process.platform === "win32"
-      ? spawnSync("delta --paging=never", { ...options, shell: true })
-      : spawnSync("delta", ["--paging=never"], options);
+    const res = spawnSync("delta", ["--paging=never"], options);
     return res.error || res.status !== 0 ? null : res.stdout;
   }
 
