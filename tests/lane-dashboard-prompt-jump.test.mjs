@@ -73,6 +73,16 @@ describe("jumpToPrompt in Rex", () => {
     ]);
   });
 
+  test("jumps to the placeholder for an expanded paste selected from history", async () => {
+    const world = rexWorld();
+    const pane = [...SCROLLBACK];
+    pane[SECOND] = "❯ [Pasted text #1 +2 lines]";
+    const entry = entryAt(SECOND, "use the following plan\nfirst step\nlast step");
+    const history = { preview: pane.join("\n"), entries: [entry] };
+    await jumpToPrompt(world.context, rowOf(ref()), history, entry, captures(pane));
+    expect(back(world)).toBe(-11);
+  });
+
   test("counts output that arrived after the history was read, styled or not", async () => {
     const later = [...SCROLLBACK, ...rows("new", 7)].map((line) => `\u001b[38:2:1:2:3m${line}\u001b[0m   `);
     for (const [line, count] of [[FIRST, -39], [SECOND, -18]]) {

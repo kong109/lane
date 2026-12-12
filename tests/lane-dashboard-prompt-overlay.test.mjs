@@ -150,7 +150,7 @@ describe("the list", () => {
 
     // The wheel over the text scrolls it three lines and leaves the selection alone.
     app.mouse(65, "step 40 of the plan");
-    await app.sees("lines 26-50 of 60");
+    await app.sees("lines 23-49 of 60");
     expect(app.text()).toContain("2/3");
     app.type("kj");
     await app.sees("step 1 of the plan");

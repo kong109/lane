@@ -172,7 +172,9 @@ export async function jumpToPrompt(context, row, history, entry, deps = {}) {
   const before = plainRows(history.preview);
   /** @param {string[]} now */
   const find = (now) => {
-    const at = showsPrompt(before, entry) ? findRow(before, entry.line, now) : null;
+    // The history reader may have expanded a collapsed paste that the pane never printed in full.
+    const selected = history.entries.includes(entry) || showsPrompt(before, entry);
+    const at = selected ? findRow(before, entry.line, now) : null;
     if (at === null) throw promptGone(label);
     return at;
   };
