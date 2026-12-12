@@ -97,17 +97,32 @@ export function startTerminal(context, opts, overrides = {}, timing = {}, column
 }
 
 export async function dashboardTerminal(context, opts, check) {
-  const app = startTerminal(context, opts);
+  // Quitting can leave a background scan or preview using the disposable checkout.
+  const reads = new Set();
+  const track = fn => async (...args) => {
+    const read = fn(...args);
+    reads.add(read);
+    try {
+      return await read;
+    } finally {
+      reads.delete(read);
+    }
+  };
+  const app = startTerminal(context, opts, {
+    data: { refresh: track(data.refresh) },
+    metadata: { gitLog: track(metadata.gitLog) },
+  });
   const see = (text, present = true) => until(() => {
     if (app.code !== undefined) throw new Error("dashboard exited before the last key");
     return app.text().includes(text) === present;
   }, `"${text}" to ${present ? "appear" : "disappear"}`);
   try {
-    await check({ see, type: app.type, text: app.text });
+    await check({ see, type: app.type, text: app.text, rows: () => app.state.rows });
   } catch (error) {
     error.message += "\n" + app.text();
     throw error;
   } finally {
     await app.quit();
+    await Promise.allSettled(reads);
   }
 }

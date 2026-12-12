@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { dashboardTerminal } from "./dashboard-terminal.mjs";
+import { dashboardTerminal, until } from "./dashboard-terminal.mjs";
 import { defaultContext } from "../scripts/lib/context.mjs";
 import { act, capture, cleanCapture, GUIDE_URL, inputFor } from "../scripts/lib/dashboard/actions.mjs";
 import { pickApp, REFUSED_MESSAGE } from "../scripts/lib/dashboard/actions-rex.mjs";
@@ -897,7 +897,7 @@ test("add, close, reopen and remove a linked checkout via the terminal", async (
         return exec(argv, opts);
       },
     };
-    await dashboardTerminal(ctx, { tab: "worktrees" }, async ({ type, see }) => {
+    await dashboardTerminal(ctx, { tab: "worktrees" }, async ({ type, see, rows }) => {
       await see("primary checkout");
       type("a");
       await see("Add Worktree");
@@ -907,7 +907,7 @@ test("add, close, reopen and remove a linked checkout via the terminal", async (
       expect(driver.calls.open[0].opts.focus).toBe(false);
       type("ff");
       await see("Linked only");
-      await see("topic");
+      await until(() => rows().length === 1 && rows()[0].branch === "topic" && rows()[0].window, "the new window");
       type("c");
       await see("Close Window");
       type("n");
@@ -916,6 +916,7 @@ test("add, close, reopen and remove a linked checkout via the terminal", async (
       expect(await driver.alive(initial.session)).toBe(true);
       type("cy");
       await see("Closed 'topic'");
+      await until(() => rows()[0]?.window === false, "the closed window");
       expect(await driver.alive(initial.session)).toBe(false);
       expect(existsSync(wt)).toBe(true);
       expect(branchExists(repo, "topic")).toBe(true);
@@ -933,6 +934,7 @@ test("add, close, reopen and remove a linked checkout via the terminal", async (
       await see("Branch will be kept");
       type("y");
       await see("Removed 'topic'");
+      await until(() => rows().length === 0, "the removed checkout to leave the list");
     });
     expect(existsSync(wt)).toBe(false);
     expect(branchExists(repo, "topic")).toBe(true);
