@@ -411,10 +411,12 @@ describe("effects", () => {
   test("the main worktree cannot be removed and a closed window cannot be closed", () => {
     const state = loaded({ tab: "worktrees" });
     expect(press(state, "r")).toBeNull();
-    expect(state.message).toBe("The main worktree cannot be removed");
+    expect(state.message).toContain("primary checkout");
     press(state, "End");
     expect(press(state, "c")).toBeNull();
-    expect(state.message).toBe("No open window");
+    expect(state.message).toContain("No open window");
+    expect(state.message).toContain("worktree");
+    expect(press(state, "W")).toEqual({ type: "warnings" });
   });
 
   test("Backspace goes to the last agent and recordJump toggles the pair", () => {
@@ -564,7 +566,7 @@ describe("commands", () => {
   test("agents list their keys and leave out what cannot run", () => {
     const state = loaded();
     expect(keys(state)).toEqual([
-      "1-9", "Tab", "Enter", "d", "p", "s", "F", "f", "i", "c", "m", "r", "b", "g", "X", "R",
+      "1-9", "Tab", "Enter", "W", "d", "p", "s", "F", "f", "i", "c", "m", "r", "b", "g", "X", "R",
       "Ctrl+u", "Ctrl+d", "+", "-", "/", "j", "k", "x", "T", ":", "?", "q",
     ]);
   });
@@ -583,7 +585,7 @@ describe("commands", () => {
   test("worktrees list their own keys", () => {
     const state = loaded({ tab: "worktrees" });
     expect(keys(state)).toEqual([
-      "1-9", "Tab", "Enter", "d", "a", "c", "b", "R", "s", "p",
+      "1-9", "Tab", "Enter", "W", "d", "a", "c", "b", "R", "s", "p",
       "Ctrl+u", "Ctrl+d", "+", "-", "/", "j", "k", "T", ":", "?", "q",
     ]);
     press(state, "j");
@@ -593,7 +595,7 @@ describe("commands", () => {
 
   test("an empty table offers no row commands", () => {
     const state = createModel();
-    expect(keys(state)).toEqual(["Tab", "s", "F", "f", "R", "+", "-", "/", "x", "T", ":", "?", "q"]);
+    expect(keys(state)).toEqual(["Tab", "W", "s", "F", "f", "R", "+", "-", "/", "x", "T", ":", "?", "q"]);
   });
 
   test("input and filter modes list only their own keys", () => {

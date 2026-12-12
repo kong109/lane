@@ -63,6 +63,29 @@ const help = {
   },
 };
 
+/** @type {Kind} */
+const warnings = {
+  open(state) {
+    const messages = state.snapshot.warnings.map(plain);
+    if (!messages.length) {
+      state.message = "No scan warnings";
+      return null;
+    }
+    return { kind: "warnings", title: "", messages, page: 0, lines: [], items: [], index: 0, footer: "j next  k previous  Esc close" };
+  },
+  view(dialog) {
+    dialog.title = "Scan warning " + (dialog.page + 1) + " of " + dialog.messages.length;
+    dialog.lines = [dialog.messages[dialog.page]];
+  },
+  on(state, dialog, event) {
+    if (event.type !== "key") return null;
+    if (["Esc", "q", "W"].includes(event.key)) return close(state);
+    if (["Down", "j"].includes(event.key)) dialog.page = clamp(dialog.page + 1, dialog.messages.length);
+    if (["Up", "k"].includes(event.key)) dialog.page = clamp(dialog.page - 1, dialog.messages.length);
+    return null;
+  },
+};
+
 const KEY_NAMES = new Map([["Bksp", "Backspace"], ["Space", " "], ["Return", "Enter"], ["Escape", "Esc"]]);
 const EVENT_KEY =
   /^(?:.|Enter|Tab|Backspace|Esc|Up|Down|Left|Right|Home|End|PageUp|PageDown|Delete|(?:Ctrl|Alt|Shift)\+(?:.|[A-Z][A-Za-z]+))$/u;
@@ -376,7 +399,7 @@ const remove = {
     const row = worktreeUnderCursor(state);
     if (!row) return null;
     const name = nameOf(row);
-    if (row.main) return deny(state, "Cannot remove the main worktree.");
+    if (row.main) return deny(state, "This is the primary checkout. Only linked worktrees can be removed.");
     if (removing(state).has(row.id)) return deny(state, `Already removing '${name}'.`);
     const dirty = await isDirty(services, row);
     return {
@@ -589,7 +612,7 @@ const sweep = {
 };
 
 /** @type {Map<string, Kind>} */
-const KINDS = new Map(Object.entries({ help, palette, menu, kill, close: closeWindow, remove, sweep, add, base, project }));
+const KINDS = new Map(Object.entries({ help, warnings, palette, menu, kill, close: closeWindow, remove, sweep, add, base, project }));
 
 /**
  * Open a dialog of `kind` for the row under the cursor and keep that row as its target.

@@ -145,7 +145,7 @@ export function agentName(row) {
 export function worktreeLabel(row) {
   const handle = clean(row.handle ?? basename(row.path));
   const branch = row.branch === null || row.branch === undefined ? null : clean(row.branch);
-  if (row.main) return branch ?? handle;
+  if (row.main && (!handle || handle === clean(basename(row.project)))) return branch ?? handle;
   return branch !== null && branch !== handle ? `${handle} →${branch}` : handle;
 }
 

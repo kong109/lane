@@ -567,6 +567,17 @@ describe("refresh", () => {
     expect(h.screen()).toContain("message=\n");
   });
 
+  test("summarizes simultaneous warnings once and lets the user reopen details", async () => {
+    const h = await start({
+      api: { refresh: async () => snap([], [], ["box: first", "box: second"]) },
+      timing: { status: 30, noticeRepeat: 1 },
+    });
+    await h.sees("2 scan warnings");
+    expect(h.state.message).toContain("W");
+    await until(() => h.count("refresh") >= 5);
+    expect(h.screen()).toContain("message=\n");
+  });
+
   test("what a library writes to the context's streams lands in the status line, not on the terminal", async () => {
     const h = await start({
       api: {

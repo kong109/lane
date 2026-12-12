@@ -1,5 +1,5 @@
 import { agentName, agentSummarySpans, fg, isRemote, prState, worktreeLabel } from "./render-format.mjs";
-import { PLAIN, clean, parseAnsi, textWidth, truncate } from "./render-text.mjs";
+import { PLAIN, clean, parseAnsi, takeWidthEnd, textWidth, truncate } from "./render-text.mjs";
 
 /**
  * The parts of the dashboard around the table: the tab header, the preview of
@@ -180,6 +180,13 @@ function infoLines(frame, row, width) {
   const lines = [field(frame, "Branch", [[clean(row.branch ?? "(detached)"), text]])];
   if (isRemote(row)) lines.push(field(frame, "Host", [[clean(row.host), text]]));
 
+  if (row.main) {
+    lines.push(field(frame, "Type", [["primary checkout", dimmed]]));
+    const path = clean(row.path);
+    const space = width - LABEL_WIDTH;
+    const shown = textWidth(path) > space ? "…" + takeWidthEnd(path, space - 1) : path;
+    lines.push(field(frame, "Path", [[shown, text]]));
+  }
   const git = row.git;
   if (git) {
     lines.push(field(frame, "Base", [[clean(row.base) || "main", text]]));

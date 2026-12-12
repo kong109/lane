@@ -1,5 +1,5 @@
 import { fg, scrollWindow } from "./render-format.mjs";
-import { PLAIN, clean, spansWidth, textWidth, truncate } from "./render-text.mjs";
+import { PLAIN, clean, clusters, spansWidth, textWidth, truncate } from "./render-text.mjs";
 
 /**
  * Dialogs drawn over the dashboard: help, the command palette, pickers,
@@ -69,6 +69,7 @@ function checkItem(frame, item, selected, width) {
 
 /** @type {Record<string, Shape>} */
 const SHAPES = {
+  warnings: { layout: "text", width: (_screen, content) => Math.max(36, content + 4) },
   help: { layout: "text", footer: "border", width: (_screen, content) => Math.max(44, content + 3) },
   palette: {
     layout: "list",
@@ -198,6 +199,21 @@ export function drawDialog(frame, screen, rowAnchor) {
   const dialog = /** @type {Dialog} */ (state.dialog);
   const shape = Object.hasOwn(SHAPES, dialog.kind) ? SHAPES[dialog.kind] : FALLBACK_SHAPE;
   const all = (Array.isArray(dialog.lines) ? dialog.lines : []).map(clean);
+  if (dialog.kind === "warnings") {
+    const message = all.shift() ?? "";
+    let line = "";
+    let used = 0;
+    for (const { text, width } of clusters(message)) {
+      if (used && used + width > screen.w - 4) {
+        all.push(line);
+        line = "";
+        used = 0;
+      }
+      line += text;
+      used += width;
+    }
+    all.push(line);
+  }
   const items = (Array.isArray(dialog.items) ? dialog.items : []).map(clean);
   const footer = clean(dialog.footer);
   const title = clean(dialog.title);

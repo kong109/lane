@@ -460,7 +460,7 @@ const needsSession = (_state, row) => needsRow(_state, row) ?? (row?.session ? n
 const needsPr = (_state, row) => needsRow(_state, row) ?? (row?.pr ? null : "No pull request");
 /** @type {NonNullable<Binding["blocked"]>} */
 const needsRemovable = (_state, row) =>
-  needsRow(_state, row) ?? (row?.main ? "The main worktree cannot be removed" : null);
+  needsRow(_state, row) ?? (row?.main ? "This is the primary checkout. Only linked worktrees can be removed." : null);
 
 /**
  * @param {string} type
@@ -549,6 +549,7 @@ const BINDINGS = [
   },
   { key: "Enter", label: "Go to selected agent", tab: "agents", blocked: needsRow, run: rowEffect("jump") },
   { key: "Enter", label: "Jump to worktree", tab: "worktrees", blocked: needsRow, run: rowEffect("jump") },
+  { key: "W", label: "Show scan warnings", run: plainEffect("warnings") },
   { key: "d", label: "View diff", blocked: needsRow, run: rowEffect("diff") },
   { key: "o", label: "Open PR in browser", blocked: needsPr, run: rowEffect("openPr") },
   { key: "O", label: "Open PR checks in browser", blocked: needsPr, run: rowEffect("checks") },
@@ -602,7 +603,7 @@ const BINDINGS = [
     key: "c",
     label: "Close mux window",
     tab: "worktrees",
-    blocked: (state, row) => needsRow(state, row) ?? (row?.window === false ? "No open window" : null),
+    blocked: (state, row) => needsRow(state, row) ?? (row?.window === false ? "No open window to close. The worktree stays on disk." : null),
     run: rowEffect("close"),
   },
   { key: "b", label: "Change base branch", blocked: needsRow, run: rowEffect("base") },

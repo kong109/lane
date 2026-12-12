@@ -7,6 +7,7 @@ import { main } from "../scripts/lib/cli.mjs";
 import { dispatch } from "../scripts/lib/commands/dashboard.mjs";
 import { defaultContext } from "../scripts/lib/context.mjs";
 import { refresh, refreshWith } from "../scripts/lib/dashboard/data.mjs";
+import { loadDiff } from "../scripts/lib/dashboard/diff.mjs";
 import { decodeRef, encodeRef } from "../scripts/lib/drivers/rex.mjs";
 import { writeLane } from "../scripts/lib/lanes.mjs";
 
@@ -304,6 +305,31 @@ test("shows each host as it answers, keeps rows when another fails, and never wr
   expect(remote[0]).toMatchObject({ lane: null, cwd: controller });
   expect(snapshot.worktrees.find(row => row.project === "org/app")).toMatchObject({ host: "local", cwd: gitPath(app) });
   expect(emitted.at(-1).worktrees).toHaveLength(snapshot.worktrees.length);
+}, 30000);
+
+test("a remote checkout without a lane keeps the scan connection for diff, even in the first frame", async () => {
+  const projects = join(root, "projects");
+  const app = await repo("projects/app");
+  const file = join(app, "note.txt");
+  await writeFile(file, "old\n");
+  git(app, "add", ".");
+  git(app, "commit", "-qm", "note");
+  await writeFile(file, "new\n");
+  const hosts = { box: { projects, os: "linux", tuios: "box-tui" } };
+  context.config = async () => ({ hosts });
+  context.ioFor = async (host, mux) => {
+    if (host !== "box" || mux !== "tuios") throw new Error("missing scan connection");
+    return context.local;
+  };
+  const frames = [];
+  await load(undefined, snapshot => {
+    const row = snapshot.worktrees.find(r => r.host === "box");
+    if (row) frames.push(row);
+  });
+  expect(frames.length).toBeGreaterThan(0);
+  for (const row of frames) expect(row).toMatchObject({ mux: "tuios", lane: null, session: null, window: false });
+  const diff = await loadDiff(context, frames.at(-1), undefined, "wip");
+  expect(diff.files.map(f => f.path)).toEqual(["note.txt"]);
 }, 30000);
 
 test("marks the agents of the current Rex session and reads other hosts' Rex servers", async () => {

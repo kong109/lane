@@ -41,7 +41,7 @@ import { laneStatus } from "../status.mjs";
  *     checks: "pending" | "pass" | "fail" | null, issues: string } | null,
  * }} Row
  * @typedef {{ worktrees: Row[], agents: Row[], warnings: string[], unreachable: string[] }} Snapshot
- * @typedef {{ row: DashboardRow, entry: ScanEntry, sessions: SessionObservation[] }} Fact
+ * @typedef {{ row: DashboardRow, entry: ScanEntry, sessions: SessionObservation[], scanMux: string | null }} Fact
  * @typedef {{ config: Config, pointers: Pointers, options: Awaited<ReturnType<typeof scanOptions>>, hosts: string[] }} Plan
  * @typedef {(context: Context, rows: Row[], mux: string | undefined, baseByProject: Record<string, string>) => Promise<Row[]>} Enrich
  * @typedef {{
@@ -143,7 +143,8 @@ async function scanHost(context, host, { config, pointers, options }, mux, { may
       if (typeof p.controllerRoot === "string") roots.push(p.controllerRoot);
     }
     const cwd = only ? undefined : context.cwd;
-    return scanDashboard(context.local, { ...options, cwd, isLocal: true, roots, maybe, forgotten });
+    const result = await scanDashboard(context.local, { ...options, cwd, isLocal: true, roots, maybe, forgotten });
+    return { ...result, mux: null };
   }
   const entry = config.hosts?.[host];
   if (!mux) {
@@ -154,8 +155,10 @@ async function scanHost(context, host, { config, pointers, options }, mux, { may
     } catch {}
     mux ??= configured[0] ?? here[0]?.mux;
   }
+  if (!mux) throw new Error("No multiplexer is configured for this host");
   const io = await context.ioFor(host, mux);
-  return scanDashboard(io, { ...options, projects: only ? undefined : entry?.projects, roots, maybe, forgotten });
+  const result = await scanDashboard(io, { ...options, projects: only ? undefined : entry?.projects, roots, maybe, forgotten });
+  return { ...result, mux };
 }
 
 /**
@@ -172,9 +175,10 @@ function byProjectThenPath(a, b) {
  * @param {string} host
  * @param {ScanEntry[]} entries
  * @param {Set<string>} unreachable
+ * @param {string | null} [scanMux]
  * @returns {Promise<Fact[]>}
  */
-async function observeHost(context, host, entries, unreachable) {
+async function observeHost(context, host, entries, unreachable, scanMux = null) {
   /** @type {Map<string, Lane[]>} */
   const groups = new Map();
   for (const { lane, forgotten, corrupt } of entries) {
@@ -212,7 +216,7 @@ async function observeHost(context, host, entries, unreachable) {
       window, status: seen?.status ?? "-", record, main, kept,
       stale: eligible && branch !== null && window === false && entry.minAgeSecs !== null,
     };
-    return { row, entry, sessions: (observations.has(lane) && sessions.get(lane)) || [] };
+    return { row, entry, scanMux, sessions: (observations.has(lane) && sessions.get(lane)) || [] };
   }).sort(byProjectThenPath);
 }
 
@@ -329,13 +333,13 @@ function buildRows(host, facts, found, blocks, sight) {
   const orders = new Map(blocks.map(block => [block.blockId, block.order]));
   /** @type {Row[]} */
   const agents = [];
-  const worktrees = facts.map(({ row, entry, sessions }) => {
+  const worktrees = facts.map(({ row, entry, sessions, scanMux }) => {
     const lane = row.record === "lane" ? entry.lane : null;
     const live = sessions.find(s => s.seen) ?? sessions.find(s => s.open) ?? null;
     /** @type {Row} */
     const worktree = {
       ...row,
-      id: `w:${host}:${row.path}`, lane, mux: lane?.mux ?? null, session: live?.session ?? lane?.session ?? null,
+      id: `w:${host}:${row.path}`, lane, mux: lane?.mux ?? scanMux, session: live?.session ?? lane?.session ?? null,
       cwd: null, title: "", elapsed: null, kind: kindOf(lane, live?.seen),
       current: lane !== null && sessions.some(s => sight.current(lane.mux, s.session)),
       order: 0, base: lane?.base ?? null, git: null, pr: null,
@@ -548,9 +552,9 @@ export async function refreshWith(context, mux, onSnapshot, baseByProject, { enr
    * @param {{ maybe: string[], only?: boolean }} extra
    */
   const scan = async (host, extra) => {
-    const { entries, warnings: scanWarnings } = await bounded(scanHost(context, host, plan, mux, extra), SCAN_TIMEOUT_MS);
+    const { entries, warnings: scanWarnings, mux: scanMux } = await bounded(scanHost(context, host, plan, mux, extra), SCAN_TIMEOUT_MS);
     for (const warning of scanWarnings) warn(`${host}: ${warning}`);
-    return observeHost(context, host, entries, unreachable);
+    return observeHost(context, host, entries, unreachable, scanMux);
   };
 
   await Promise.all(plan.hosts.map(async host => {

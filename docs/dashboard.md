@@ -12,6 +12,14 @@ lane dashboard --json --mux rex
 
 Piping the output or redirecting standard input selects the snapshot. Use `--once` to get the same table in a terminal. Use `--json` for the machine-readable snapshot. See [snapshot fields](../README.md#inspect-worktrees-across-hosts).
 
+Press `W` on either tab to read scan warnings. Use `j` and `k` to move between warnings and `Esc` to close. If Git reports an ownership check failure, the affected checkout is missing from the list until Git can read it under the account running Lane on that host.
+
+## Which projects appear
+
+On the local machine, Lane starts with the current repository and the worktrees and controller checkouts recorded by Lane. On each remote host, it also looks for Git repositories directly inside that host's configured projects directory. The interactive view can discover more repositories from running agents. Git lists the primary checkout and linked worktrees of each repository Lane finds.
+
+Two clones of the same project can both be on the same branch. Select a primary checkout to see its path in the details panel.
+
 ## Find a lane
 
 Use `j` and `k` or the arrow keys to move. Press `/` and type part of a name. Press `Enter` to accept the filter or `Esc` to clear it. Press `s` to change the sort order. Use `T` to cycle through color themes.
@@ -58,6 +66,8 @@ Press `a` in the work-in-progress view to work through unstaged hunks. Staging c
 | `o` | Write a comment about the hunk. Press `Enter` to send it to the agent. |
 
 ## Manage worktrees
+
+The primary checkout is the original working directory of a clone, even when it has another branch checked out. Lane protects it from removal. The Mux column shows `●` when Lane has an open window for the row. A dash means there is no known window to close. You can still use `d` to inspect changes.
 
 On **Worktrees**, press `a` and type a branch name. Use `Tab` to complete it, `Ctrl+b` to choose a base, or `Ctrl+p` to choose a pull request.
 

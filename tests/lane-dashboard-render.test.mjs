@@ -345,7 +345,7 @@ describe("dashboard views", () => {
       │Agent   💬                            ││                                                                    │
       │Mux     ● active                      ││                                                                    │
       └──────────────────────────────────────┘└────────────────────────────────────────────────────────────────────┘
-        Enter Open │ a Add │ r Remove │ R Sweep │ c Close │ o PR │ s Sort (natural) │ p Project │ q Quit     ? Help"
+        Enter Open │ a Add │ r Remove │ R Sweep │ c Close window │ o PR │ s Sort (natural) │ q Quit          ? Help"
     `);
   });
 
@@ -396,7 +396,7 @@ describe("dashboard views", () => {
       │(no worktree selected)       ││                                     │
       │                             ││                                     │
       └─────────────────────────────┘└─────────────────────────────────────┘
-        Enter Open │ a Add │ r Remove │ R Sweep │ c Close │ q Quit   ? Help"
+        Enter Open │ a Add │ r Remove │ R Sweep │ q Quit             ? Help"
     `);
   });
 
@@ -549,6 +549,24 @@ describe("diff views", () => {
 
 describe("dialogs", () => {
   const over = (/** @type {object} */ dialog) => screen({ rows: AGENTS, index: 1, preview: PREVIEW, dialog }, 100, 20);
+
+  test("distinguishes clones on the same host and keeps the checkout name visible in long paths", () => {
+    const clone = { ...FIXTURE_WORKTREE, handle: null, host: "box", path: "/a/long/path/to/the/second/clone/fixture-vm" };
+    const rows = [{ ...FIXTURE_WORKTREE, host: "box" }, clone];
+    const shown = screen({ tab: "worktrees", rows, index: 1 }, 124, 34);
+    expect(shown.split("\n")[4]).toContain("fixture-vm");
+    expect(shown).toContain("primary checkout");
+    expect(shown).toMatch(/Path +….*\/fixture-vm/);
+  });
+
+  test("a long warning wraps to reveal its reason on narrow screens", () => {
+    const message = "buildhost: Cannot list worktrees in C:\\Users\\dev\\projects\\app (Git ownership check failed)";
+    const dialog = { kind: "warnings", title: "Scan warning 1 of 3", lines: [message], items: [], index: 0, footer: "Esc close" };
+    const shown = screen({ dialog }, 48, 12);
+    expect(shown).toContain("buildhost");
+    expect(shown).toContain("ownership check");
+    expect(shown).toContain("Esc close");
+  });
 
   test("row menu opens under the selected row", () => {
     const menu = { kind: "menu", title: "Agent actions", lines: [], items: ["Jump to agent  Enter", "Peek agent         p", "View diff          d"], index: 1, footer: "" };
@@ -1034,6 +1052,8 @@ const REFERENCE_WORKTREES = `  Agents │ Worktrees
 
 ┌ fixture ─────────────────────────────┐┌ Git Log ─────────────────────────────────────────────────────────────────────────┐
 │Branch  main                          ││7f0a81a  14 seconds ago  init                                                     │
+│Type    primary checkout              ││                                                                                  │
+│Path    /work/fixture                 ││                                                                                  │
 │Base    main                          ││                                                                                  │
 │Mux     - none                        ││                                                                                  │
 │                                      ││                                                                                  │
@@ -1048,10 +1068,8 @@ const REFERENCE_WORKTREES = `  Agents │ Worktrees
 │                                      ││                                                                                  │
 │                                      ││                                                                                  │
 │                                      ││                                                                                  │
-│                                      ││                                                                                  │
-│                                      ││                                                                                  │
 └──────────────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────┘
-  Enter Open │ a Add │ r Remove │ R Sweep │ c Close │ o PR │ s Sort (natural) │ p Project │ Tab Agents │ q Quit      ? Help`;
+  Enter Open │ a Add │ r Remove │ R Sweep │ c Close window │ o PR │ s Sort (natural) │ p Project │ q Quit            ? Help`;
 
 const REFERENCE_HELP = `  Agents │ Worktrees
 ────────────────────────────────────────╭ Dashboard ───────────────────────────────╮────────────────────────────────────────
@@ -1139,10 +1157,10 @@ const REFERENCE_ADD = `  Agents │ Worktrees
                          │> feature-auth                                                          │
 ┌ fixture ───────────────│  feature-dashboard                                                     │────────────────────────┐
 │Branch  main            │  fix/login-bug                                                         │                        │
-│Base    main            │  fix/logout-bug                                                        │                        │
-│Mux     - none          │  release/0.2.0                                                         │                        │
-│                        │  testb                                                                 │                        │
-│                        │ Worktree for existing branch 'feature-auth'                            │                        │
+│Type    primary checkout│  fix/logout-bug                                                        │                        │
+│Path    /work/fixture   │  release/0.2.0                                                         │                        │
+│Base    main            │  testb                                                                 │                        │
+│Mux     - none          │ Worktree for existing branch 'feature-auth'                            │                        │
 │                        │ Enter select  ^b base  ^p PRs  Esc cancel                              │                        │
 │                        │                                                                        │                        │
 │                        ╰ Base: feature-dashboard ───────────────────────────────────────────────╯                        │
@@ -1156,4 +1174,4 @@ const REFERENCE_ADD = `  Agents │ Worktrees
 │                                      ││                                                                                  │
 │                                      ││                                                                                  │
 └──────────────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────┘
-  Enter Open │ a Add │ r Remove │ R Sweep │ c Close │ o PR │ s Sort (natural) │ p Project │ Tab Agents │ q Quit      ? Help`;
+  Enter Open │ a Add │ r Remove │ R Sweep │ c Close window │ o PR │ s Sort (natural) │ p Project │ q Quit            ? Help`;

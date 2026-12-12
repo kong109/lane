@@ -140,6 +140,16 @@ async function type(state, services, text) {
   return press(state, services, ...text);
 }
 
+test("W lets users revisit scan warnings and read each affected path", async () => {
+  const state = { snapshot: { warnings: ["host: first", "host: second"] } };
+  await openDialog(state, "warnings", makeServices());
+  expect(state.dialog.lines).toEqual(["host: first"]);
+  await dialogEvent(state, { type: "key", key: "j" }, makeServices());
+  expect(state.dialog.lines).toEqual(["host: second"]);
+  await dialogEvent(state, { type: "key", key: "Esc" }, makeServices());
+  expect(state.dialog).toBeNull();
+});
+
 describe("help", () => {
   test("lists every shortcut under the title of the active view", async () => {
     const state = makeState({ tab: "agents" });
@@ -451,7 +461,7 @@ describe("remove", () => {
     const state = makeState({ index: 0 });
     await openDialog(state, "remove", makeServices());
     expect(state.dialog).toBeNull();
-    expect(state.message).toBe("Cannot remove the main worktree.");
+    expect(state.message).toContain("primary checkout");
   });
 
   test("removes the worktree an agent row runs in", async () => {
