@@ -1719,8 +1719,9 @@ describe("tuios driver fake-transport unit tests (all 19 methods, local & remote
     const original = { name: "lane-sess-rb", session_id: "original" };
     const replacement = { name: original.name, session_id: "replacement" };
     const renamed = { ...original, name: "451-renamed" };
-    for (const [sessions, expectedKills] of [
-      [[original], [original.name]],
+    for (const [sessions, expectedKills, liveSession] of [
+      [[original], [original.name], original],
+      [[original], [], replacement],
       [[replacement], []],
       [[replacement, renamed], [renamed.name]],
     ]) {
@@ -1728,6 +1729,7 @@ describe("tuios driver fake-transport unit tests (all 19 methods, local & remote
         call(_h, verb, params) {
           if (verb === "new-session") return { session: params.name, id: "original" };
           if (verb === "list-sessions") return { sessions };
+          if (verb === "session-info") return liveSession ?? {};
           if (verb === "new-window") return { window_id: "w-sess-1", workspace: params.workspace };
           if (verb === "split-window") throw rpcError("split_failed", "boom");
           return {};
@@ -4386,7 +4388,7 @@ test("pane startup waits for the prompt after early output", async () => {
       return {};
     },
   });
-  const driver = createDriver({ transport, timings: { readyPollMs: 1, shellSettleMs: 0 } });
+  const driver = createDriver({ transport, hostOsByHost: { local: "macos" }, timings: { readyPollMs: 1, shellSettleMs: 0 } });
   await driver.open(null, {
     name: "451-prompt", cwd: "/work", mode: "session", windows: [{ panes: [{ run: "echo ready" }] }],
   });
@@ -4430,6 +4432,31 @@ test("pane startup keeps output settle for bash with no reported marks", async (
   });
   expect(calls.filter(c => c.verb === "get-window").length).toBeGreaterThan(1);
   expect(calls.filter(c => c.verb === "send-keys")).toHaveLength(1);
+});
+
+test("a mark in the initial listing survives a failed probe for that pane only", async () => {
+  const { transport, calls } = createFakeTransport({
+    call(_host, verb, params) {
+      if (verb === "new-window") return { window_id: "marked" };
+      if (verb === "split-window") return { window_id: "plain" };
+      if (verb === "list-windows") {
+        return { shell: "bash", windows: [{ window_id: "marked", at_prompt: false }, { window_id: "plain" }] };
+      }
+      if (verb === "get-window") {
+        const probes = calls.filter((c) => c.verb === verb && c.params.window === params.window);
+        if (probes.length === 1) throw rpcError("internal", "probe failed");
+        return { revision: 1, at_prompt: true };
+      }
+      return {};
+    },
+  });
+  const driver = createDriver({ transport, timings: { readyPollMs: 1, promptTimeoutMs: 250 } });
+  await driver.open(null, {
+    name: "451-marked", cwd: "/work", mode: "session",
+    windows: [{ panes: [{ run: "echo later" }, { split: "horizontal", run: "echo now" }] }],
+  });
+  expect(calls.filter((c) => c.verb === "get-window").map((c) => c.params.window)).toEqual(["marked", "plain", "marked"]);
+  expect(calls.filter((c) => c.verb === "send-keys").map((c) => c.params.window)).toEqual(["plain", "marked"]);
 });
 
 test("pane startup submits the command when a settle-path probe fails", async () => {

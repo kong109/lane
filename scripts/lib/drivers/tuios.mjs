@@ -1992,7 +1992,10 @@ export function createDriver(deps = {}) {
       const option = await transport.call(host, "get-option", { session, key: "shell.integration" }).catch(() => null);
       expectsPrompt = option?.value === "auto";
     }
-    return { shellName, expectsPrompt };
+    const markedWindows = new Set(
+      extractWindows(list).filter((win) => typeof win.at_prompt === "boolean").map(extractWindowId),
+    );
+    return { shellName, expectsPrompt, markedWindows };
   }
 
   /**
@@ -2011,8 +2014,12 @@ export function createDriver(deps = {}) {
     let probeFailed = false;
 
     while (!signal?.aborted) {
-      const remaining = promptDeadline - Date.now();
-      if (remaining <= 0) break;
+      const deadline = expectsPrompt ? promptDeadline : settleDeadline;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        if (!expectsPrompt) return;
+        break;
+      }
       let win;
       let atPrompt;
       try {
@@ -2020,24 +2027,28 @@ export function createDriver(deps = {}) {
         atPrompt = win?.at_prompt;
         // An attached client answers get-window without the daemon's pane metadata.
         if (win?.revision === undefined && atPrompt === undefined) {
-          const timeoutMs = promptDeadline - Date.now();
-          if (timeoutMs <= 0) break;
+          const timeoutMs = deadline - Date.now();
+          if (timeoutMs <= 0) continue;
           const listing = await transport.call(host, "list-windows", { session }, { signal, timeoutMs });
-          atPrompt = extractWindows(listing).find((entry) => extractWindowId(entry) === windowId)?.at_prompt;
+          const entry = extractWindows(listing).find((entry) => extractWindowId(entry) === windowId);
+          if (entry) {
+            win = entry;
+            atPrompt = entry.at_prompt;
+          }
         }
       } catch (err) {
-        const code = /** @type {any} */ (err)?.rpcCode;
-        if (code === "window_not_found" || code === "pane_not_found" || code === "session_not_found") throw err;
+        if (isNotFoundRpcError(err)) throw err;
         if (!expectsPrompt) return;
         probeFailed = true;
-        await sleep(Math.min(timings.readyPollMs, promptDeadline - Date.now()), signal);
+        const retryMs = Math.min(timings.readyPollMs, promptDeadline - Date.now());
+        if (retryMs > 0) await sleep(retryMs, signal);
         continue;
       }
       probeFailed = false;
       if (signal?.aborted) return;
-      if (Date.now() >= promptDeadline) break;
-      if (atPrompt === true) return;
       if (atPrompt === false) expectsPrompt = true;
+      if (expectsPrompt && Date.now() >= promptDeadline) break;
+      if (atPrompt === true) return;
       if (!expectsPrompt) {
         if (typeof win?.revision !== "number") return;
         if (win.revision > 0) {
@@ -2046,8 +2057,8 @@ export function createDriver(deps = {}) {
         }
         if (Date.now() >= settleDeadline) return;
       }
-      const deadline = expectsPrompt ? promptDeadline : Math.min(promptDeadline, settleDeadline);
-      await sleep(Math.min(timings.readyPollMs, deadline - Date.now()), signal);
+      const nextPollMs = Math.min(timings.readyPollMs, (expectsPrompt ? promptDeadline : settleDeadline) - Date.now());
+      if (nextPollMs > 0) await sleep(nextPollMs, signal);
     }
     if (!signal?.aborted) {
       const reason = probeFailed ? "readiness probe failed" : "shell reported no prompt mark";
@@ -2061,18 +2072,19 @@ export function createDriver(deps = {}) {
    * @param {string} windowId
    * @param {string | null} runCommand
    * @param {Record<string, string>} filteredEnv
-   * @param {{ shellName: string | null, expectsPrompt: boolean }} shell
+   * @param {Awaited<ReturnType<typeof startupShell>>} shell
    * @param {"macos" | "linux" | "windows"} hostOs
    * @param {AbortSignal} [signal]
    */
-  async function typePaneStartup(host, session, windowId, runCommand, filteredEnv, { shellName, expectsPrompt }, hostOs, signal) {
+  async function typePaneStartup(host, session, windowId, runCommand, filteredEnv, shell, hostOs, signal) {
     if (signal?.aborted) return;
+    const { shellName, expectsPrompt, markedWindows } = shell;
     const isRemote = host !== null;
     const hasRemoteEnv = isRemote && Object.keys(filteredEnv).length > 0;
     const hasRun = typeof runCommand === "string" && runCommand.length > 0;
     if (!hasRun && !hasRemoteEnv) return;
 
-    await waitForShellReady(host, session, windowId, expectsPrompt, signal);
+    await waitForShellReady(host, session, windowId, expectsPrompt || markedWindows.has(windowId), signal);
     if (signal?.aborted) return;
 
     let textToType = "";
@@ -2791,6 +2803,10 @@ export function createDriver(deps = {}) {
             if (currentId && currentId !== createdSessionId) return;
             killName = current.name;
           }
+          // A delayed listing may still name a session that has since been replaced.
+          const info = await transport.call(host, "session-info", { session: killName }).catch(() => null);
+          const liveId = info?.session_id ?? info?.id;
+          if (liveId && liveId !== createdSessionId) return;
         }
         await transport.call(host, "kill-session", { session: killName }).catch(() => {});
       };
