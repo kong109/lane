@@ -95,7 +95,7 @@
 /**
  * The `dashboard` mapping of the user config and the project config, merged by `loadDashboardConfig`.
  * @typedef {object} DashboardConfig
- * @property {"priority" | "project" | "recency" | "natural"} sort_mode
+ * @property {"priority" | "project" | "recency" | "natural" | "session" | "tab"} sort_mode
  * @property {readonly string[]} agent_columns
  * @property {readonly string[]} worktree_columns
  * @property {"stacked" | "side_by_side"} layout

@@ -166,18 +166,57 @@ describe("sorting", () => {
     expect(ids(loaded())).toEqual(["b", "d", "a", "c"]);
   });
 
-  test("s cycles project, recency, natural and back to priority", () => {
+  test.each([
+    ["project", ["b", "c", "d", "a"]],
+    ["recency", ["c", "a", "d", "b"]],
+    ["natural", ["c", "b", "a", "d"]],
+  ])("%s order", (mode, order) => {
     const state = loaded();
-    press(state, "s");
-    expect(state.sort).toBe("project");
-    expect(ids(state)).toEqual(["b", "c", "d", "a"]);
-    press(state, "s");
-    expect(state.sort).toBe("recency");
-    expect(ids(state)).toEqual(["c", "a", "d", "b"]);
-    press(state, "s");
-    expect(state.sort).toBe("natural");
-    expect(ids(state)).toEqual(["c", "b", "a", "d"]);
-    press(state, "s");
+    state.sort = /** @type {State["sort"]} */ (mode);
+    updateRows(state);
+    expect(ids(state)).toEqual(order);
+  });
+
+  test("s asks for the sort picker on both tabs and changes no order by itself", () => {
+    for (const tab of /** @type {const} */ (["agents", "worktrees"])) {
+      const state = loaded({ tab });
+      const before = ids(state);
+      expect(press(state, "s")).toEqual({ type: "sort" });
+      expect(ids(state)).toEqual(before);
+      expect(commands(state).find((command) => command.key === "s")?.label).toBe("Choose sort order");
+    }
+  });
+
+  test.each([
+    ["session", ["home-api", "home-build", "home-unnamed", "work-api", "work-zed", "only-tab", "bare", "blank"]],
+    ["tab", ["home-api", "work-api", "only-tab", "home-build", "work-zed", "home-unnamed", "bare", "blank"]],
+  ])("%s order ignores case and puts missing names last", (mode, order) => {
+    const state = createModel({}, { sort: /** @type {State["sort"]} */ (mode) });
+    const named = (/** @type {string} */ id, /** @type {string | undefined} */ sessionName, /** @type {string | undefined} */ tabName) =>
+      agent(id, { sessionName, tabName });
+    setSnapshot(state, {
+      agents: [
+        named("bare", undefined, undefined),
+        named("work-zed", "work", "Zed"),
+        named("home-unnamed", "Home", undefined),
+        named("only-tab", undefined, "api"),
+        named("blank", " ", "\x1b\x07"),
+        named("home-build", "home", "Build"),
+        named("work-api", "Work", "api"),
+        named("home-api", "Home", "API"),
+      ],
+      worktrees: [],
+      warnings: [],
+    });
+    expect(ids(state)).toEqual(order);
+  });
+
+  test("worktrees sort natural then by age, newest first", () => {
+    const state = loaded({ tab: "worktrees" });
+    expect(ids(state)).toEqual(["w-main", "w-new", "w-other"]);
+    state.worktreeSort = "age";
+    updateRows(state);
+    expect(ids(state)).toEqual(["w-new", "w-other", "w-main"]);
     expect(state.sort).toBe("priority");
   });
 
@@ -189,15 +228,6 @@ describe("sorting", () => {
       warnings: [],
     });
     expect(ids(state)).toEqual(["y", "z", "x"]);
-  });
-
-  test("worktrees sort natural then by age, newest first", () => {
-    const state = loaded({ tab: "worktrees" });
-    expect(ids(state)).toEqual(["w-main", "w-new", "w-other"]);
-    press(state, "s");
-    expect(state.worktreeSort).toBe("age");
-    expect(ids(state)).toEqual(["w-new", "w-other", "w-main"]);
-    expect(state.sort).toBe("priority");
   });
 });
 
@@ -575,9 +605,11 @@ describe("view settings", () => {
   test("preferences reflect the state", () => {
     const state = loaded();
     state.baseByProject.lane = "develop";
-    press(state, "s", "f", "F", "T", "+", "Tab", "s");
+    state.sort = "session";
+    state.worktreeSort = "age";
+    press(state, "f", "F", "T", "+", "Tab");
     expect(preferences(state)).toEqual({
-      sort: "project",
+      sort: "session",
       worktreeSort: "age",
       agentColumns: null,
       worktreeColumns: null,

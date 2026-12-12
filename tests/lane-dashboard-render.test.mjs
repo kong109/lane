@@ -180,7 +180,7 @@ const HELP_ROWS = [
   ["Tab", "Switch view"],
   ["Bksp", "Last agent"],
   ["p", "Peek agent (keep popup)"],
-  ["s", "Cycle sort mode"],
+  ["s", "Choose sort order"],
   ["F", "Toggle session filter"],
   ["f", "Toggle stale filter"],
   ["i", "Enter input mode"],
@@ -1109,7 +1109,7 @@ const REFERENCE_HELP = `  Agents │ Worktrees   C Columns
                                         │      Tab  · Switch view                  │
                                         │     Bksp  · Last agent                   │
                                         │        p  · Peek agent (keep popup)      │
-                                        │        s  · Cycle sort mode              │
+                                        │        s  · Choose sort order            │
                                         │        F  · Toggle session filter        │
                                         │        f  · Toggle stale filter          │
                                         │        i  · Enter input mode             │

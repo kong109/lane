@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { loadDashboardConfig } from "../config.mjs";
+import { SORT_MODES, WORKTREE_SORTS } from "./model.mjs";
 
 /**
  * @typedef {import("../types.mjs").Context} Context
@@ -26,8 +27,6 @@ import { loadDashboardConfig } from "../config.mjs";
  * @property {Record<string, string>} baseByProject
  */
 
-const SORTS = ["priority", "project", "recency", "natural"];
-const WORKTREE_SORTS = ["natural", "age"];
 const MAX_TEXT = 512;
 
 /** @param {unknown} value */
@@ -48,9 +47,8 @@ const isText = (value) => typeof value === "string" && value.length > 0 && value
  * @type {{ [K in keyof DashboardPrefs]: (value: unknown) => DashboardPrefs[K] | undefined }}
  */
 const READERS = {
-  sort: (value) => (SORTS.includes(/** @type {string} */ (value)) ? /** @type {DashboardPrefs["sort"]} */ (value) : undefined),
-  worktreeSort: (value) =>
-    WORKTREE_SORTS.includes(/** @type {string} */ (value)) ? /** @type {"natural" | "age"} */ (value) : undefined,
+  sort: (value) => SORT_MODES.find((mode) => mode === value),
+  worktreeSort: (value) => WORKTREE_SORTS.find((mode) => mode === value),
   worktreeView: value => value === "primary" || value === "linked" || value === "both" ? value : undefined,
   agentColumns: readColumns,
   worktreeColumns: readColumns,

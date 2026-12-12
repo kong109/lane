@@ -49,7 +49,7 @@ const WINDOW_PLACEMENTS = ["after_current", "rightmost"];
 const SESSION_GROUPINGS = ["none", "source_tab"];
 const SPLIT_DIRECTIONS = ["horizontal", "vertical"];
 const HOST_OSES = ["macos", "linux", "windows"];
-const DASHBOARD_SORT_MODES = ["priority", "project", "recency", "natural"];
+const DASHBOARD_SORT_MODES = ["priority", "project", "recency", "natural", "session", "tab"];
 const DASHBOARD_LAYOUTS = ["stacked", "side_by_side"];
 const DASHBOARD_KEYS = new Set([
   "sort_mode",
@@ -72,7 +72,7 @@ const AMBIGUOUS_CTRL_LETTERS = new Set(["h", "i", "j", "m"]);
  */
 export const DASHBOARD_DEFAULTS = Object.freeze({
   sort_mode: "priority",
-  agent_columns: Object.freeze(["number", "project", "worktree", "machine", "git", "pr", "status", "time", "title"]),
+  agent_columns: Object.freeze(["number", "project", "worktree", "session", "tab", "machine", "git", "pr", "status", "time", "title"]),
   worktree_columns: Object.freeze(["number", "project", "worktree", "git", "pr", "mux", "age", "agent"]),
   layout: "stacked",
   preview_size: 60,
