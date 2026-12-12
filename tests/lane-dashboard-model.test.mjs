@@ -656,7 +656,7 @@ describe("commands", () => {
   test("agents list their keys and leave out what cannot run", () => {
     const state = loaded();
     expect(keys(state)).toEqual([
-      "1-9", "Tab", "Enter", "W", "C", "d", "p", "s", "F", "f", "i", "c", "m", "r", "b", "g", "X", "R",
+      "1-9", "Tab", "Enter", "W", "C", "d", "p", "H", "s", "F", "f", "i", "c", "m", "r", "b", "g", "X", "R",
       "Ctrl+u", "Ctrl+d", "+", "-", "/", "j", "k", "x", "T", ":", "?", "q",
     ]);
   });
