@@ -238,11 +238,12 @@ describe("input", () => {
   });
 
   test("forwards keys, text and pastes to the row's pane without submitting", async () => {
-    const driver = createTestDriver();
+    const driver = createTestDriver({ ignoreSigint: true });
     const ref = await openWindow(driver, "agent", "/tmp");
     const ctx = { driverFor: async () => driver };
     const row = rowOf({ mux: "rex", session: ref });
 
+    driver.setStatus(ref, { state: "idle" });
     await act(ctx, "rex", "input", row, { event: { type: "key", key: "h", raw: "h" } });
     await act(ctx, "rex", "input", row, { event: { type: "key", key: "Enter", raw: "\r" } });
     await act(ctx, "rex", "input", row, { event: { type: "key", key: "Ctrl+c", raw: "\x03" } });
@@ -257,6 +258,24 @@ describe("input", () => {
       { session: ref, keys: ["Enter"] },
       { session: ref, keys: ["C-c"] },
     ]);
+  });
+
+  test("a shell left behind in the same pane receives no input or prompts", async () => {
+    const driver = createTestDriver({ id: "tmux" });
+    const ref = await openWindow(driver, "agent", "/tmp");
+    const ctx = { driverFor: async () => driver };
+    const row = rowOf({ handle: "solo", mux: "tmux", session: ref });
+    const enter = { type: "key", key: "Enter" };
+    driver.setStatus(ref, { state: "blocked" });
+    await expect(act(ctx, "tmux", "send", row, { text: "continue" })).rejects.toThrow("waiting for input");
+    await act(ctx, "tmux", "input", row, { event: enter });
+    driver.setStatus(ref, null);
+    for (const event of [enter, { type: "key", key: "a", raw: "a" }, { type: "paste", text: "abc" }]) {
+      await expect(act(ctx, "tmux", "input", row, { event })).rejects.toThrow("No agent");
+    }
+    await expect(act(ctx, "tmux", "send", row, { text: "continue" })).rejects.toThrow("No agent");
+    expect(driver.calls.send).toEqual([]);
+    expect(driver.calls.keys).toEqual([{ session: ref, keys: ["Enter"] }]);
   });
 
   test("refuses input for a row without a pane", async () => {
@@ -884,6 +903,7 @@ describe("send", () => {
     const ref = await openWindow(driver, "agent", "/tmp");
     const ctx = { driverFor: async () => driver };
     const row = rowOf({ handle: "solo", mux: "tmux", session: ref });
+    driver.setStatus(ref, { state: "idle" });
     await act(ctx, "tmux", "send", row, { text: "one line" });
     await act(ctx, "tmux", "send", row, { text: "two\nlines" });
     expect(driver.calls.send).toEqual([

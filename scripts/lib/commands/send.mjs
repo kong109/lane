@@ -110,7 +110,7 @@ function parseTimeoutSecs(raw) {
  * @param {Date} now
  * @returns {asserts seen is AgentObservation}
  */
-function assertSendable(seen, handle, wait, now) {
+export function assertSendable(seen, handle, wait, now) {
   if (seen === null) {
     throw new LaneError("notFound", `No agent running in worktree '${handle}'`);
   }

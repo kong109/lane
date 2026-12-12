@@ -1,3 +1,4 @@
+import { assertSendable } from "../commands/send.mjs";
 import {
   addRow,
   closeRow,
@@ -227,7 +228,9 @@ async function forward(context, mux, row, event) {
   if (!input) return undefined;
   const driver = await driverOf(context, mux, row);
   const session = typeof row.session === "string" ? row.session : "";
-  if (!driver || session.length === 0) throw new Error(`No agent is running in '${labelOf(row)}'`);
+  if (!driver || !session || !(await driver.status(session))) {
+    throw new Error(`No agent is running in '${labelOf(row)}'`);
+  }
   if ("keys" in input) {
     await driver.keys(session, input.keys);
   } else {
@@ -259,6 +262,7 @@ async function sendPrompt(context, mux, row, text) {
       return `Sent to '${label}'`;
     }
   }
+  assertSendable(await driver.status(session), label, false, new Date());
   const multiline = /[\r\n]/.test(text);
   await driver.send(session, text, { submit: true, paste: multiline });
   return `Sent to '${label}'`;
