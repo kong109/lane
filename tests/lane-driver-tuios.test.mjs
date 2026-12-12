@@ -2771,6 +2771,151 @@ describe("tuios driver fake-transport unit tests (all 19 methods, local & remote
   });
 });
 
+describe("tuios driver remote source-tab grouping", () => {
+  const HOST = "remote-linux";
+
+  /**
+   * @param {{ localFails?: boolean }} [cfg]
+   */
+  function createGroupingFake(cfg = {}) {
+    let winSeq = 0;
+    // The destination has a session, pane id and workspace matching the local caller's,
+    // so a destination-side caller lookup would name the group "remote-decoy".
+    /** @type {string[]} */
+    const remoteSessions = ["caller-sess"];
+    const fake = createFakeTransport({
+      call(h, verb, params) {
+        if (h === null) {
+          if (cfg.localFails) throw rpcError("unreachable", "no local daemon");
+          if (verb === "list-windows") {
+            return {
+              shell: "zsh",
+              windows: [
+                { window_id: "w-other", custom_name: "other", workspace: 1 },
+                { window_id: "w-origin", custom_name: "origin-win", workspace: 2 },
+              ],
+            };
+          }
+          if (verb === "list-workspaces") {
+            return {
+              current_workspace: 1,
+              workspaces: [
+                { workspace: 1, name: "other", window_count: 1 },
+                { workspace: 2, name: "lane admin", window_count: 1 },
+              ],
+            };
+          }
+          return {};
+        }
+        if (verb === "list-sessions") return { sessions: remoteSessions.map((name) => ({ name })) };
+        if (verb === "new-session") {
+          remoteSessions.push(String(params.name));
+          return { session: params.name };
+        }
+        if (verb === "list-workspaces") {
+          return {
+            current_workspace: 1,
+            workspaces: [
+              { workspace: 1, name: "", window_count: 0 },
+              { workspace: 2, name: "remote-decoy", window_count: 1 },
+            ],
+          };
+        }
+        if (verb === "list-windows") {
+          return { shell: "zsh", windows: [{ window_id: "w-origin", custom_name: "remote-decoy", workspace: 2 }] };
+        }
+        if (verb === "new-window") return { window_id: `w-new-${++winSeq}`, workspace: params.workspace ?? 1 };
+        return {};
+      },
+    });
+    const createdSessions = () =>
+      fake.calls.filter((c) => c.verb === "new-session").map((c) => ({ host: c.host, name: c.params.name }));
+    return { ...fake, createdSessions };
+  }
+
+  const makeDriver = (transport, env) =>
+    createDriver({ transport, env, defaultSession: null, hostOsByHost: { local: "linux", [HOST]: "linux" } });
+  const baseOpts = {
+    cwd: "/work",
+    mode: /** @type {const} */ ("window"),
+    focus: false,
+    group: { project: "lane" },
+    windows: [{ panes: [{ argv: ["node", "-v"], agent: true }] }],
+  };
+  const callerEnv = { TUIOS_SESSION: "caller-sess", TUIOS_PANE_ID: "w-origin" };
+
+  test("remote windows are grouped under the local originating workspace's name and reuse that remote session", async () => {
+    const { transport, calls, createdSessions } = createGroupingFake();
+    const driver = makeDriver(transport, callerEnv);
+
+    const first = decodeRef(await driver.open(HOST, { ...baseOpts, name: "one" }));
+    expect(createdSessions()).toEqual([{ host: HOST, name: "lane admin" }]);
+    expect(first).toMatchObject({ host: HOST, session: "lane admin" });
+
+    const second = decodeRef(await driver.open(HOST, { ...baseOpts, name: "two" }));
+    expect(second).toMatchObject({ host: HOST, session: "lane admin" });
+    expect(createdSessions()).toHaveLength(1);
+    expect(calls.filter((c) => c.verb === "new-window").map((c) => [c.host, c.params.session])).toEqual([
+      [HOST, "lane admin"],
+      [HOST, "lane admin"],
+    ]);
+
+    // The caller's session is inspected on the local daemon, never on the destination.
+    const callerLookups = calls.filter((c) => c.params.session === "caller-sess");
+    expect(callerLookups.length).toBeGreaterThan(0);
+    expect(callerLookups.every((c) => c.host === null)).toBe(true);
+  });
+
+  test("remote grouping falls back to the originating window name, then the project", async () => {
+    const named = createGroupingFake();
+    const origCall = named.transport.call;
+    named.transport.call = async (h, verb, params, opts) => {
+      const res = await origCall(h, verb, params, opts);
+      if (h === null && verb === "list-workspaces") {
+        for (const ws of res.workspaces) ws.name = "";
+      }
+      return res;
+    };
+    await makeDriver(named.transport, callerEnv).open(HOST, { ...baseOpts, name: "one" });
+    expect(named.createdSessions()).toEqual([{ host: HOST, name: "origin-win" }]);
+
+    for (const { env, localFails } of [
+      { env: {}, localFails: false },
+      { env: callerEnv, localFails: true },
+      { env: { TUIOS_SESSION: "caller-sess", TUIOS_PANE_ID: "w-gone" }, localFails: false },
+    ]) {
+      const { transport, createdSessions } = createGroupingFake({ localFails });
+      await makeDriver(transport, env).open(HOST, { ...baseOpts, name: "one" });
+      expect(createdSessions()).toEqual([{ host: HOST, name: "lane" }]);
+    }
+  });
+
+  test("remote grouping does not apply the local session-collision suffix", async () => {
+    const { transport, calls, createdSessions } = createGroupingFake();
+    const origCall = transport.call;
+    transport.call = async (h, verb, params, opts) => {
+      const res = await origCall(h, verb, params, opts);
+      if (h === null && verb === "list-workspaces") res.workspaces[1].name = "caller-sess";
+      return res;
+    };
+    const ref = decodeRef(await makeDriver(transport, callerEnv).open(HOST, { ...baseOpts, name: "one" }));
+    expect(ref.session).toBe("caller-sess");
+    expect(createdSessions()).toEqual([]);
+    expect(calls.filter((c) => c.verb === "new-window").map((c) => c.host)).toEqual([HOST]);
+  });
+
+  test("an explicit parentSession overrides the originating workspace on the remote", async () => {
+    const { transport, calls, createdSessions } = createGroupingFake();
+    const driver = makeDriver(transport, callerEnv);
+    const first = decodeRef(await driver.open(HOST, { ...baseOpts, name: "one", parentSession: "pinned" }));
+    const second = decodeRef(await driver.open(HOST, { ...baseOpts, name: "two", parentSession: "pinned" }));
+    expect(createdSessions()).toEqual([{ host: HOST, name: "pinned" }]);
+    expect(first.session).toBe("pinned");
+    expect(second.session).toBe("pinned");
+    expect(calls.every((c) => c.host === HOST)).toBe(true);
+  });
+});
+
 describe("tuios driver Overseer Ruling 2 stateless rules (Rules 1-6)", () => {
   function createStatefulDaemonMock() {
     /** @type {Map<string, { windows: Map<string, { workspace: number, custom_name: string, title: string, state: string, stateAtNs: number, evidenceAgeMs: number | null, comm: string }> }>} */

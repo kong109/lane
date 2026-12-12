@@ -1461,6 +1461,144 @@ describe("Herdr driver fake-transport unit tests (all 19 methods, local & remote
   }
 });
 
+describe("Herdr driver remote source-tab grouping", () => {
+  const HOST = "linux-box";
+
+  /**
+   * @param {{ localSnapshotFails?: boolean }} [cfg]
+   */
+  function createGroupingFake(cfg = {}) {
+    let seq = 0;
+    /** @type {Array<{ workspace_id: string, label: string, active_tab_id: string }>} */
+    const remoteWorkspaces = [
+      // Same ids as the local caller, so a destination-side lookup would pick these labels.
+      { workspace_id: "ws-origin", label: "remote-decoy-ws", active_tab_id: "tab-origin" },
+    ];
+    const fake = createFakeTransport((args) => {
+      const remote = args[0] === "--machine";
+      const sub = stripPrefix(args);
+      if (sub[0] === "api" && sub[1] === "snapshot") {
+        if (!remote && cfg.localSnapshotFails) {
+          return { code: 1, stderr: JSON.stringify({ error: { code: "internal", message: "no local server" } }) };
+        }
+        const snapshot = remote
+          ? {
+              focused_workspace_id: "ws-origin",
+              focused_tab_id: "tab-origin",
+              workspaces: remoteWorkspaces,
+              tabs: [{ tab_id: "tab-origin", workspace_id: "ws-origin", label: "remote-decoy-tab" }],
+              panes: [],
+            }
+          : {
+              focused_workspace_id: "ws-origin",
+              focused_tab_id: "tab-other",
+              workspaces: [{ workspace_id: "ws-origin", label: "misc", active_tab_id: "tab-other" }],
+              tabs: [
+                { tab_id: "tab-other", workspace_id: "ws-origin", label: "other" },
+                { tab_id: "tab-origin", workspace_id: "ws-origin", label: "lane admin" },
+              ],
+              panes: [],
+            };
+        return { stdout: JSON.stringify({ result: { type: "session_snapshot", snapshot } }) };
+      }
+      if (sub[0] === "workspace" && sub[1] === "create") {
+        seq += 1;
+        const wsLabel = sub[sub.indexOf("--label") + 1];
+        if (remote) remoteWorkspaces.push({ workspace_id: `ws-new-${seq}`, label: wsLabel, active_tab_id: `tab-new-${seq}` });
+        return {
+          stdout: JSON.stringify({
+            result: {
+              type: "workspace_created",
+              workspace: { workspace_id: `ws-new-${seq}` },
+              tab: { tab_id: `tab-new-${seq}` },
+              root_pane: { pane_id: `pane-new-${seq}` },
+            },
+          }),
+        };
+      }
+      if (sub[0] === "tab" && sub[1] === "create") {
+        seq += 1;
+        return {
+          stdout: JSON.stringify({
+            result: { type: "tab_created", tab: { tab_id: `tab-new-${seq}` }, root_pane: { pane_id: `pane-new-${seq}` } },
+          }),
+        };
+      }
+      return { code: 0, stdout: JSON.stringify({ result: { type: "ok" } }) };
+    });
+    const createdLabels = () =>
+      fake.calls
+        .map((c) => ({ remote: c.args[0] === "--machine", sub: stripPrefix(c.args) }))
+        .filter((c) => c.sub[0] === "workspace" && c.sub[1] === "create")
+        .map((c) => ({ remote: c.remote, label: c.sub[c.sub.indexOf("--label") + 1] }));
+    return { ...fake, remoteWorkspaces, createdLabels };
+  }
+
+  const baseOpts = {
+    cwd: "/repo",
+    mode: /** @type {const} */ ("window"),
+    focus: false,
+    group: { project: "lane" },
+    windows: [{ panes: [{}] }],
+  };
+  const callerEnv = { HERDR_WORKSPACE_ID: "ws-origin", HERDR_TAB_ID: "tab-origin" };
+
+  test("remote windows are grouped under the local originating tab's name and reuse that remote workspace", async () => {
+    const { transport, calls, createdLabels } = createGroupingFake();
+    const driver = createDriver({ transport, env: callerEnv });
+
+    const first = decodeRef(await driver.open(HOST, { ...baseOpts, name: "one" }));
+    expect(createdLabels()).toEqual([{ remote: true, label: "lane admin" }]);
+    expect(first).toMatchObject({ kind: "window", host: HOST, workspaceId: "ws-new-1" });
+
+    const second = decodeRef(await driver.open(HOST, { ...baseOpts, name: "two" }));
+    expect(second).toMatchObject({ kind: "window", host: HOST, workspaceId: "ws-new-1" });
+    expect(createdLabels()).toHaveLength(1);
+    expect(calls.map((c) => c.args)).toContainEqual(expect.arrayContaining(["tab", "create", "--workspace", "ws-new-1", "--label", "two"]));
+
+    // The caller's tab is read from the local server, never from the destination.
+    const snapshotHosts = calls
+      .filter((c) => stripPrefix(c.args).slice(0, 2).join(" ") === "api snapshot")
+      .map((c) => (c.args[0] === "--machine" ? "remote" : "local"));
+    expect(snapshotHosts).toContain("local");
+    expect(snapshotHosts).toContain("remote");
+  });
+
+  test("remote grouping does not apply the local workspace-collision suffix from a destination workspace", async () => {
+    const { transport, remoteWorkspaces, createdLabels } = createGroupingFake();
+    // Destination workspace shares the caller's workspace id and already carries the tab's name.
+    remoteWorkspaces[0].label = "lane admin";
+    const driver = createDriver({ transport, env: callerEnv });
+    const ref = decodeRef(await driver.open(HOST, { ...baseOpts, name: "one" }));
+    expect(ref.workspaceId).toBe("ws-origin");
+    expect(createdLabels()).toEqual([]);
+  });
+
+  test("remote grouping falls back to the project name without a local caller tab", async () => {
+    for (const { env, localSnapshotFails } of [
+      { env: {}, localSnapshotFails: false },
+      { env: callerEnv, localSnapshotFails: true },
+      { env: { HERDR_WORKSPACE_ID: "ws-origin", HERDR_TAB_ID: "tab-gone" }, localSnapshotFails: false },
+    ]) {
+      const { transport, createdLabels } = createGroupingFake({ localSnapshotFails });
+      const driver = createDriver({ transport, env });
+      await driver.open(HOST, { ...baseOpts, name: "one" });
+      expect(createdLabels()).toEqual([{ remote: true, label: "lane" }]);
+    }
+  });
+
+  test("an explicit parentSession overrides the originating tab on the remote", async () => {
+    const { transport, calls, createdLabels } = createGroupingFake();
+    const driver = createDriver({ transport, env: callerEnv });
+    const first = decodeRef(await driver.open(HOST, { ...baseOpts, name: "one", parentSession: "pinned" }));
+    const second = decodeRef(await driver.open(HOST, { ...baseOpts, name: "two", parentSession: "pinned" }));
+    expect(createdLabels()).toEqual([{ remote: true, label: "pinned" }]);
+    expect(first.workspaceId).toBe("ws-new-1");
+    expect(second.workspaceId).toBe("ws-new-1");
+    expect(calls.every((c) => c.args[0] === "--machine")).toBe(true);
+  });
+});
+
 describe("Herdr driver remote exec & remote put via reusable helper pane", () => {
   test.each(["same driver", "concurrent driver"])("a window opened on an empty server survives helper cleanup (%s)", async (caller) => {
     const workspaces = new Map();
