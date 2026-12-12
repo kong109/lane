@@ -7,6 +7,7 @@ import { parseYaml } from "./yaml.mjs";
 /**
  * @typedef {import("./types.mjs").AgentEntry} AgentEntry
  * @typedef {import("./types.mjs").Config} Config
+ * @typedef {import("./types.mjs").DashboardConfig} DashboardConfig
  * @typedef {import("./types.mjs").FileLists} FileLists
  * @typedef {import("./types.mjs").Hooks} Hooks
  * @typedef {import("./types.mjs").Host} Host
@@ -48,6 +49,39 @@ const WINDOW_PLACEMENTS = ["after_current", "rightmost"];
 const SESSION_GROUPINGS = ["none", "source_tab"];
 const SPLIT_DIRECTIONS = ["horizontal", "vertical"];
 const HOST_OSES = ["macos", "linux", "windows"];
+const DASHBOARD_SORT_MODES = ["priority", "project", "recency", "natural"];
+const DASHBOARD_LAYOUTS = ["stacked", "side_by_side"];
+const DASHBOARD_KEYS = new Set([
+  "sort_mode",
+  "agent_columns",
+  "worktree_columns",
+  "layout",
+  "preview_size",
+  "close_on_jump",
+  "input_exit_key",
+  "commit",
+  "merge",
+  "theme",
+]);
+// The terminal sends these as Tab, Enter and Backspace, so they can never match.
+const AMBIGUOUS_CTRL_LETTERS = new Set(["h", "i", "j", "m"]);
+
+/**
+ * What `lane dashboard` uses for a key that neither config file sets.
+ * @type {Readonly<DashboardConfig>}
+ */
+export const DASHBOARD_DEFAULTS = Object.freeze({
+  sort_mode: "priority",
+  agent_columns: Object.freeze(["number", "project", "worktree", "machine", "git", "pr", "status", "time", "title"]),
+  worktree_columns: Object.freeze(["number", "project", "worktree", "git", "pr", "mux", "age", "agent"]),
+  layout: "stacked",
+  preview_size: 60,
+  close_on_jump: true,
+  input_exit_key: "Esc",
+  commit: "Commit staged changes with a descriptive message",
+  merge: "!lane merge",
+  theme: "default",
+});
 
 const NODE_MODULES_CLEANUP_SCRIPT = `#!/bin/bash
 set -euo pipefail
@@ -979,9 +1013,9 @@ function emptyRawConfig() {
 /**
  * @param {string} text
  * @param {string} filePath
- * @param {{ allowUserOnly: boolean }} opts
+ * @returns {Record<string, unknown> | null} `null` for an empty file
  */
-function parseRawConfig(text, filePath, { allowUserOnly }) {
+function parseConfigRoot(text, filePath) {
   let parsed;
   try {
     parsed = parseYaml(text);
@@ -989,13 +1023,25 @@ function parseRawConfig(text, filePath, { allowUserOnly }) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new LaneError("error", `${filePath}: ${msg}`);
   }
-
-  const out = emptyRawConfig();
   if (parsed === null || parsed === undefined) {
-    return out;
+    return null;
   }
   if (!isPlainObject(parsed)) {
     throw new LaneError("error", `${filePath}: config root must be a YAML mapping`);
+  }
+  return parsed;
+}
+
+/**
+ * @param {string} text
+ * @param {string} filePath
+ * @param {{ allowUserOnly: boolean }} opts
+ */
+function parseRawConfig(text, filePath, { allowUserOnly }) {
+  const out = emptyRawConfig();
+  const parsed = parseConfigRoot(text, filePath);
+  if (parsed === null) {
+    return out;
   }
 
   out.main_branch = expectOptionalString(parsed.main_branch, filePath, "main_branch");
@@ -1761,6 +1807,104 @@ export async function loadConfig(local, opts) {
     cliLayout,
     hasExplicitAgent,
   });
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} filePath
+ * @param {string} key
+ * @returns {string[] | undefined}
+ */
+function expectOptionalColumns(value, filePath, key) {
+  const list = expectOptionalStringList(value, filePath, key);
+  if (list === undefined) return undefined;
+  return [...new Set(list.map((name) => name.trim().toLowerCase()).filter(Boolean))];
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} filePath
+ * @returns {string | undefined} `Esc`, or `Ctrl+` and a lowercase letter
+ */
+function expectOptionalExitKey(value, filePath) {
+  const key = "dashboard.input_exit_key";
+  const text = expectOptionalString(value, filePath, key)?.trim().toLowerCase();
+  if (text === undefined) return undefined;
+  if (text === "esc" || text === "escape") return "Esc";
+  const letter = /^ctrl\+([a-z])$/.exec(text)?.[1];
+  if (!letter) {
+    throw invalidKey(filePath, key, "expected Esc or Ctrl+<letter>");
+  }
+  if (AMBIGUOUS_CTRL_LETTERS.has(letter)) {
+    throw invalidKey(filePath, key, `terminals send Ctrl+${letter} as Tab, Enter or Backspace; choose another letter`);
+  }
+  return `Ctrl+${letter}`;
+}
+
+/**
+ * The `dashboard` mapping of one config file. A key the file leaves out is `undefined`.
+ *
+ * @param {string} text
+ * @param {string} filePath
+ * @returns {Partial<DashboardConfig>}
+ */
+function parseDashboardSection(text, filePath) {
+  const section = parseConfigRoot(text, filePath)?.dashboard;
+  if (section === undefined || section === null) return {};
+  if (!isPlainObject(section)) {
+    throw invalidKey(filePath, "dashboard", "expected a mapping");
+  }
+  for (const field of Object.keys(section)) {
+    if (!DASHBOARD_KEYS.has(field)) {
+      throw invalidKey(filePath, `dashboard.${field}`, `unknown dashboard field "${field}"`);
+    }
+  }
+  return {
+    sort_mode: expectOptionalEnum(section.sort_mode, DASHBOARD_SORT_MODES, filePath, "dashboard.sort_mode"),
+    agent_columns: expectOptionalColumns(section.agent_columns, filePath, "dashboard.agent_columns"),
+    worktree_columns: expectOptionalColumns(section.worktree_columns, filePath, "dashboard.worktree_columns"),
+    layout: expectOptionalEnum(section.layout, DASHBOARD_LAYOUTS, filePath, "dashboard.layout"),
+    preview_size:
+      expectOptionalIntInRange(section.preview_size, filePath, "dashboard.preview_size", 10, 90) ?? undefined,
+    close_on_jump: expectOptionalBool(section.close_on_jump, filePath, "dashboard.close_on_jump"),
+    input_exit_key: expectOptionalExitKey(section.input_exit_key, filePath),
+    commit: expectOptionalNonEmptyString(section.commit, filePath, "dashboard.commit"),
+    merge: expectOptionalNonEmptyString(section.merge, filePath, "dashboard.merge"),
+    theme: expectOptionalNonEmptyString(section.theme, filePath, "dashboard.theme")?.trim().toLowerCase(),
+  };
+}
+
+/**
+ * Read the `dashboard` mapping of the user config and of the project config that governs `cwd`.
+ * A project key overrides the user key, and an empty column list means the default columns.
+ *
+ * `loadConfig` leaves this mapping out, so a mistake in it stops only `lane dashboard`.
+ *
+ * @param {Io} local
+ * @param {{ configDir: string, cwd: string }} opts
+ * @returns {Promise<Readonly<DashboardConfig>>}
+ */
+export async function loadDashboardConfig(local, { configDir, cwd }) {
+  /** @type {Partial<DashboardConfig>} */
+  let user = {};
+  for (const name of USER_CONFIG_NAMES) {
+    const candidate = join(configDir, name);
+    const text = await local.read(candidate);
+    if (text !== null) {
+      user = parseDashboardSection(text, candidate);
+      break;
+    }
+  }
+  const found = await discoverProjectConfigWithInfo(local, await discoverGitInfo(local, cwd));
+  const project = found === null ? {} : parseDashboardSection(found.text, found.location.file);
+
+  const merged = /** @type {Record<string, unknown>} */ ({});
+  for (const key of DASHBOARD_KEYS) {
+    const value = project[key] ?? user[key];
+    const unset = value === undefined || (Array.isArray(value) && value.length === 0);
+    merged[key] = unset ? DASHBOARD_DEFAULTS[key] : value;
+  }
+  return deepFreeze(/** @type {DashboardConfig} */ (merged));
 }
 
 /**

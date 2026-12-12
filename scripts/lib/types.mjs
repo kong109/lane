@@ -93,6 +93,21 @@
  */
 
 /**
+ * The `dashboard` mapping of the user config and the project config, merged by `loadDashboardConfig`.
+ * @typedef {object} DashboardConfig
+ * @property {"priority" | "project" | "recency" | "natural"} sort_mode
+ * @property {readonly string[]} agent_columns
+ * @property {readonly string[]} worktree_columns
+ * @property {"stacked" | "side_by_side"} layout
+ * @property {number} preview_size Percentage of the content area, 10 to 90
+ * @property {boolean} close_on_jump
+ * @property {string} input_exit_key `Esc`, or `Ctrl+` and a lowercase letter
+ * @property {string} commit Text sent to the agent for the commit action
+ * @property {string} merge Text sent to the agent for the merge action
+ * @property {string} theme
+ */
+
+/**
  * One pane of the config's layout, as `config.mjs` normalizes it.
  * @typedef {object} PaneSpec
  * @property {string | null} name
@@ -283,6 +298,7 @@
  * @property {{ config: string, state: string }} dirs
  * @property {{ write(text: string): void }} stdout
  * @property {{ write(text: string): void }} stderr
+ * @property {import("node:stream").Readable} [stdin] Keyboard for `lane dashboard`; `process.stdin` when absent
  * @property {() => Date} now
  * @property {(opts?: { cwd?: string, projectFile?: string, agent?: string, layout?: string }) => Promise<Config>} config
  * @property {(mux: Lane["mux"]) => Promise<LaneDriver>} driverFor
