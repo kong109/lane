@@ -107,7 +107,6 @@ async function inspectOnHost({ rows }) {
       return listed !== null;
     }
     if (!await list(patterns)) return null;
-    // The remote default branch is only known now, and may be none of the names listed above.
     if (head && !patterns.includes(origin + head)) await list(refsOf(head));
 
     const names = [...bases, head, "main", "master"];
@@ -125,7 +124,6 @@ async function inspectOnHost({ rows }) {
       added: wip[0], deleted: wip[1], branchAdded: ahead[0], branchDeleted: ahead[1],
       gone, upstream, trunk: branch !== null && (branch === base || branch === head),
       base, origin: url ? url.trim() : null, head: tip,
-      // The fork point is the tip exactly when a base ref already holds every commit of the branch.
       merged: fork && tip ? fork.trim() === tip : null,
     };
   }
@@ -434,7 +432,6 @@ async function fetchRepo(context, cache, repo, branches) {
     const head = node?.headRefName;
     if (typeof head !== "string" || node.isCrossRepository === true) continue;
     const pr = pullRequestOf(node, repo);
-    // Newest first: an open pull request wins, then the most recently updated one.
     if (!pr || (prs.has(head) && !(pr.state === "OPEN" && prs.get(head).state !== "OPEN"))) continue;
     prs.set(head, pr);
     if (typeof node.headRefOid === "string" && OBJECT_ID.test(node.headRefOid)) heads.set(head, node.headRefOid);
@@ -459,7 +456,6 @@ async function refreshRepo(context, cache, key, repo, wanted) {
   const now = context.now().getTime();
   const entry = cache.repos.get(key);
   if (now - cache.missingAt < GH_RETRY_MS) return;
-  // Branches past the limit are never asked for, so they must not make a fresh entry look stale.
   const branches = [...wanted].slice(0, MAX_BRANCHES);
   if (entry) {
     if (now - entry.failedAt < GH_RETRY_MS) return;

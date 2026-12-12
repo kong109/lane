@@ -27,7 +27,6 @@ import { findTarget, readLane } from "../lanes.mjs";
  */
 
 const KEEP_FILE = "lane-keep";
-// C0 and C1 controls and DEL. Text from a host must not drive the terminal.
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/g;
 const HAS_CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/;
 
@@ -304,9 +303,7 @@ export async function exactName(context, row, checked) {
       if (checked.lane && found.lane?.handle !== checked.lane.handle) continue;
       if (!checked.lane && found.lane) continue;
       return name;
-    } catch {
-      // Not found or ambiguous under this name; try the next one.
-    }
+    } catch {}
   }
   throw new Error(`'${labelOf(row)}' cannot be named apart from another lane; use lane from its checkout`);
 }
@@ -327,9 +324,7 @@ export async function isCurrent(context, driver, row, lane) {
   for (const ref of refs) {
     try {
       if (await driver.isCurrent(/** @type {string} */ (ref))) return true;
-    } catch {
-      // A reference the driver cannot read is not the current one.
-    }
+    } catch {}
   }
   return false;
 }
@@ -347,9 +342,7 @@ async function mainBranchOf(context, row, checked) {
   try {
     const config = await serviceContext(context, checked.cwd, "").ctx.config();
     if (typeof config.main_branch === "string" && config.main_branch.length > 0) return config.main_branch;
-  } catch {
-    // A config that does not load is the command's to report.
-  }
+  } catch {}
   try {
     return await defaultBranch(checked.io, row.path);
   } catch {

@@ -38,7 +38,6 @@ export const GUIDE_URL = "https://github.com/kong109/lane#multiplexers-and-hosts
 
 const OPEN_TIMEOUT_MS = 10000;
 
-/** Contract key names and the driver key names they are sent as. */
 const KEY_NAMES = Object.freeze({
   Enter: "Enter",
   Return: "Enter",
@@ -84,7 +83,6 @@ export function inputFor(event) {
   }
   if (/^F([1-9]|1[0-2])$/.test(key)) return { keys: [key] };
 
-  // A key name ends in its base key, which may itself be "+", as in "Ctrl++".
   const plusBase = key.length > 2 && key.endsWith("++");
   const cut = plusBase ? key.length - 2 : key.lastIndexOf("+");
   if (cut <= 0) return null;
@@ -126,7 +124,6 @@ export function cleanCapture(raw) {
     .replace(/\u001b\[([0-?]*)([ -/]*)([@-~])/g, (seq, params, mid, final) =>
       final === "m" && mid === "" && /^[0-9;:]*$/.test(params) ? seq : "",
     )
-    // Any other escape: keep only the ones that start a kept SGR sequence.
     .replace(/\u001b(?!\[[0-9;:]*m)[ -/]*[0-~]?/g, "")
     .replace(/[\u0000-\u0008\u000b-\u001a\u001c-\u001f\u007f-\u009f]/g, "");
 }
@@ -202,8 +199,6 @@ async function jump(context, mux, row, peek) {
     await show(context, driver, session, peek);
     return undefined;
   }
-  // A pane that is gone is reopened only for a lane, whose window Lane can
-  // start again. Opening a worktree that never had a pane is the plain case.
   const reopen = session.length === 0 || Boolean(row.lane);
   if (!reopen || typeof row.path !== "string" || row.path.length === 0) {
     throw new Error(`The agent in '${labelOf(row)}' is gone; refresh and try again`);
@@ -410,7 +405,6 @@ export async function capture(context, row) {
   try {
     raw = await driver.capture(session, { lines: CAPTURE_LINES });
   } catch {
-    // A preview is best effort: a pane that closed between refreshes shows nothing.
     return "";
   }
   const lines = cleanCapture(raw).split("\n");

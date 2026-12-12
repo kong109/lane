@@ -210,7 +210,6 @@ const base = picker({
   },
 });
 
-/** Row actions in menu order. Labels come from the model's command list. */
 const AGENT_MENU = { title: "Agent actions", keys: ["Enter", "p", "d", "i", "o", "O", "b", "r", "X"] };
 const WORKTREE_MENU = { title: "Worktree actions", keys: ["Enter", "o", "O", "b", "c", "r"] };
 
@@ -309,7 +308,6 @@ const closeWindow = confirmation({
   }),
 });
 
-/** Ids of rows whose removal is running, per dashboard state. */
 const REMOVING = new WeakMap();
 
 /**
@@ -511,7 +509,6 @@ function sweepCandidates(state, services) {
   return rows.map((row) => {
     const reason = sweepReason(row);
     const blocked = sweepBlock(row);
-    // An upstream that is gone says nothing about commits made after the pull request.
     const unproven = reason === "upstream gone" && row.pr?.outdated;
     const keepBranch = reason === "PR closed" || reason === "upstream gone";
     const hold = row.status === "working" ? "agent working" : unproven ? "new commits" : keepBranch ? "keep branch" : null;

@@ -79,7 +79,6 @@ export function createDecoder(emit, { escapeTimeoutMs = 30 } = {}) {
       clearTimeout(timer);
       pending += typeof chunk === "string" ? chunk : utf8.decode(chunk, { stream: true });
       drain(false);
-      // An open paste waits for its end marker however long it takes.
       if (pending && paste === null) {
         timer = setTimeout(() => drain(true), escapeTimeoutMs);
         timer.unref?.();

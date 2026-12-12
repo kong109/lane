@@ -109,7 +109,6 @@ function helper() {
     return res.error || res.status !== 0 ? null : res.stdout;
   }
 
-  /** One rendering per file so the caller knows exactly where each file starts. */
   function deltaPerFile(/** @type {Buffer} */ raw) {
     if (raw.length === 0 || raw.length > MAX_DELTA_BYTES) return null;
     const text = raw.toString("latin1");
@@ -158,7 +157,6 @@ function helper() {
     };
   }
 
-  /** A stash file is only ever one this program made: `<tmp>/lane-diff-XXXXXX/patch`. */
   function stashFile(/** @type {string} */ file) {
     const dir = path.dirname(file);
     const ours = path.basename(file) === "patch" && path.basename(dir).startsWith(STASH_PREFIX)
@@ -167,7 +165,6 @@ function helper() {
     return file;
   }
 
-  /** Collects a patch too large for one argv across several calls. */
   function stash(/** @type {{ file?: string, data: string }} */ request) {
     const file = request.file
       ? stashFile(request.file)

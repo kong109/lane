@@ -508,7 +508,6 @@ async function viewKey(context, diff, session, key, pageSize) {
 export async function diffEvent(context, row, mux, diff, event, pageSize, base) {
   let session = SESSIONS.get(diff);
   if (!session) {
-    // A diff this module did not load, such as a copy: read it again for the row given.
     const fresh = await loadDiff(context, row, mux, diff.mode, base);
     session = /** @type {Session} */ (SESSIONS.get(fresh));
     Object.assign(diff, fresh);

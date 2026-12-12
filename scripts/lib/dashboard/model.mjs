@@ -228,8 +228,6 @@ export function recordJump(state, id) {
   state.jumpId = id;
 }
 
-// --- rows: filter, sort, sticky selection ---------------------------------------------------------
-
 /**
  * @param {Row} row
  * @returns {number}
@@ -444,8 +442,6 @@ function scrollPreview(state, delta) {
 function cycle(list, value) {
   return list[(list.indexOf(value) + 1) % list.length];
 }
-
-// --- bindings -------------------------------------------------------------------------------------
 
 /**
  * @typedef {object} Binding
@@ -802,8 +798,6 @@ export function helpCommands(state) {
   return listCommands(state, true);
 }
 
-// --- events ---------------------------------------------------------------------------------------
-
 /**
  * @param {string} key
  * @returns {boolean} a single printable character
@@ -963,7 +957,6 @@ function mouseEvent(state, event, hits) {
     return null;
   }
 
-  // Input mode pins the selection to its target, so clicks do nothing there.
   if (state.mode === "input" || !hit) return null;
   if (state.mode === "filter") leaveFilter(state);
 
@@ -1012,7 +1005,6 @@ export function handleEvent(state, event, hits = []) {
   if (event.type === "mouse") return mouseEvent(state, event, hits);
   if (state.mode === "input") return inputEvent(state, event);
   if (state.mode === "filter") return filterEvent(state, event);
-  // Pasted text is never run as commands.
   if (event.type !== "key") return null;
   return normalKey(state, event.key);
 }
