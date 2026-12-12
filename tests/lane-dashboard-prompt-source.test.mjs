@@ -386,10 +386,8 @@ describe("Claude timestamps", () => {
 });
 
 describe("prompts the pane no longer shows", () => {
-  /** Only the box the user types in: no submitted prompt is left on screen. */
   const EMPTY_SCREEN = ["⏺ Done.", "", RULE, "❯ half typed draft", RULE, "  ? for shortcuts"];
 
-  /** A pane whose Claude process has `records` as its conversation. */
   async function conversation(screen, records) {
     const { pid } = await start();
     claudeSession(pid, SESSION);

@@ -1,7 +1,3 @@
-/**
- * What the prompt history helper counts as a prompt the user sent. The dashboard shows these with
- * no scrollback to check them against. Every record here is made up and lives in a temporary home.
- */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -57,7 +53,6 @@ function jsonl(file, records) {
   return path;
 }
 
-/** A live process whose own session file names `SESSION`. */
 async function claudeAgent() {
   const pid = await agent();
   jsonl(`.claude/sessions/${pid}.json`, [{ pid, sessionId: SESSION, startedAt: Date.now() }]);
@@ -190,7 +185,6 @@ const rollout = (id, meta, messages) => jsonl(`.codex/sessions/2026/03/04/rollou
 const lock = id => jsonl(`.codex/thread-writer-locks/${id}.lock`, []);
 const codexHistory = records => jsonl(".codex/history.jsonl", records);
 
-/** Threads nobody types into. */
 const OWN_THREADS = [
   ["a spawned subagent", { source: { subagent: { thread_spawn: { depth: 1 } } } }],
   ["a review subagent", { thread_source: "subagent" }],

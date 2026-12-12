@@ -235,11 +235,11 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
 
   const { config, prefs } = await modules.settings.loadSettings(context);
   const state = model.createModel(config, prefs, opts);
-  let displayMux = mux;
+  let displayMux;
   try {
-    displayMux ??= detectMux(context.env);
+    displayMux = detectMux(context.env);
   } catch {}
-  state.agentShortcodes = displayMux === "herdr" || displayMux === "tuios";
+  state.agentShortcodes = [displayMux, mux].some(id => id === "herdr" || id === "tuios");
   state.loading = true;
 
   /** @type {(code: number) => void} */

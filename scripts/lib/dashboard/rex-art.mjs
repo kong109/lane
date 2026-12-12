@@ -1,8 +1,7 @@
 /**
  * The agent glyphs of the Rex sidebar, as small PNGs the dashboard can draw with Kitty graphics.
  *
- * On macOS they are drawn in each agent's color from the installed Rex.app, except muse, which
- * Rex lacks and which is stroked here, so lane ships no artwork. Other hosts may supply their own
+ * macOS reads the installed Rex.app. Other hosts can supply their own icons
  * in `~/.config/lane/rex-icons.json`: `{"dark": {"claude": "<base64 PNG>"}, "light": {}}`.
  * Nothing here writes a file or uses the network.
  */
@@ -30,8 +29,7 @@ const GLYPHS = {
 };
 
 /**
- * The other colors of the Antigravity mark, laid over its blue: `[color, x, y, solid, fade]`,
- * round spots on the icon with y downward, solid to the first radius and gone at the second.
+ * [color, x, y, solid radius, fade radius] in pixels from the top left.
  */
 const AGY_SPOTS = /** @type {const} */ ([
   [[0, 185, 92], 8, 15, 5, 17],
@@ -39,12 +37,7 @@ const AGY_SPOTS = /** @type {const} */ ([
   [[255, 228, 50], 20, 2, 4, 14],
 ]);
 
-/**
- * JXA for `osascript`. It answers with the alpha of each icon, one byte per pixel from the top
- * row, as base64. The Rex artwork is one flat color that Rex tints when it draws, so alpha is
- * all there is to take from it. The color is added here: PNGs that macOS encodes vary in color
- * along every edge, which pushes some glyphs past one graphics chunk.
- */
+/** Read only alpha masks from AppKit so each colored PNG fits in a single graphics chunk. */
 const SCRIPT = `function run(argv) {
   ObjC.import("AppKit");
   const glyphs = ${JSON.stringify(GLYPHS)};
@@ -81,18 +74,15 @@ const SCRIPT = `function run(argv) {
 }`;
 
 /**
- * @param {readonly number[]} from `[red, green, blue]`
+ * @param {readonly number[]} from
  * @param {readonly number[]} to
- * @param {number} share of `to`, 0 to 1
+ * @param {number} share
  */
 function blend(from, to, share) {
   return from.map((channel, i) => Math.round(channel + (to[i] - channel) * share));
 }
 
 /**
- * `color`, darkened for a light background or whitened for a dark one only as far as it takes
- * to show there.
- *
  * @param {readonly number[]} color
  * @param {boolean} light
  */
@@ -104,8 +94,6 @@ function visible(color, light) {
 }
 
 /**
- * The color of each pixel of a kind's icon.
- *
  * @param {string} kind
  * @param {boolean} light
  * @returns {(x: number, y: number) => readonly number[]}
@@ -147,7 +135,7 @@ function chunk(type, body) {
 /**
  * @param {Buffer} alpha
  * @param {ReturnType<typeof paint>} colorAt
- * @returns {string} a base64 RGBA PNG
+ * @returns {string}
  */
 function encodeIcon(alpha, colorAt) {
   const stride = SIZE * 4 + 1; // each row starts with its filter type, 0 for none
@@ -163,8 +151,6 @@ function encodeIcon(alpha, colorAt) {
 }
 
 /**
- * Color the masks `SCRIPT` answered with.
- *
  * @param {any} masks
  * @param {boolean} light
  */

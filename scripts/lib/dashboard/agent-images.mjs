@@ -1,9 +1,8 @@
 import { randomInt } from "node:crypto";
 
 /**
- * Draw each two-cell Rex logo in the cell the table leaves blank for it. Only the
- * screen writer emits Kitty commands. Canvas lines stay plain styled text.
- * @param {ReadonlyMap<string, string>} icons validated base64 PNGs, read on every paint
+ * Only the screen writer emits Kitty commands. Canvas lines stay plain styled text.
+ * @param {ReadonlyMap<string, string>} icons validated base64 PNGs
  */
 export function agentImages(icons) {
   const first = randomInt(1, 0x7fffffff);

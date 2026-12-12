@@ -124,10 +124,8 @@ function helper() {
       .map(block => typed(block.text)).filter(Boolean).join("\n");
   }
 
-  /** Whether Claude Code's marks leave a prompt to a person. Older records carry none. */
   function fromPerson(/** @type {any} */ { origin, promptSource }) {
     if (promptSource === "system") return false;
-    // `sdk` alone is a program driving Claude. A person's own remote prompt also says `human`.
     return origin?.kind ? origin.kind === "human" : promptSource !== "sdk";
   }
 
@@ -214,7 +212,6 @@ function helper() {
     return open;
   }
 
-  /** Whether a rollout says a person talks to its thread: not a subagent's, not Codex's own. */
   function isUsersThread(/** @type {string} */ file) {
     try {
       const { type, payload } = JSON.parse(slice(file, 0, META_BYTES).split("\n", 1)[0]);

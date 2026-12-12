@@ -365,7 +365,6 @@ export function drawTable(frame, area) {
   for (let at = 0, x = area.x + gutter; at < columns.length; x += widths[at] + SPACING, at += 1) lefts.push(x);
 
   const agent = worktrees ? -1 : columns.findIndex(entry => entry.name === "agent");
-  // A logo needs its whole column on screen. A dialog takes the images down, so rows show symbols under it.
   const logoX = agent >= 0 && !state.dialog && !state.prompts && lefts[agent] + widths[agent] <= right ? lefts[agent] + 1 : undefined;
   const headerStyle = fg(palette.header, { bold: true });
   columns.forEach(({ column }, at) => {
@@ -383,7 +382,6 @@ export function drawTable(frame, area) {
     const y = area.y + 1 + index - offset;
     const logo = logoX !== undefined && state.agentArt?.has(rows[index].kind ?? "") === true;
     columns.forEach(({ column, cells }, at) => {
-      // The image fills this cell, so no text goes under it.
       if (logo && at === agent) return;
       const spans = column.text ? truncateSpans(cells[index], widths[at]) : cells[index];
       canvas.spans(lefts[at], y, spans, Math.min(right, lefts[at] + widths[at]));

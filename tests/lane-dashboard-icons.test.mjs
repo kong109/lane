@@ -12,7 +12,6 @@ import { parseAnsi } from "../scripts/lib/dashboard/render-text.mjs";
 import { render } from "../scripts/lib/dashboard/render.mjs";
 import { loadSettings, saveSettings } from "../scripts/lib/dashboard/settings.mjs";
 
-/** `[kind, symbol, brand color]` */
 const IDENTITIES = /** @type {const} */ ([
   ["claude", "✳", [0xd9, 0x77, 0x57]],
   ["codex", "⬡", [0x10, 0xa3, 0x7f]],
@@ -90,8 +89,6 @@ function headers(view) {
 }
 
 /**
- * The five cells of each row's Agent column, and the foreground of the middle one.
- *
  * @param {any} view
  */
 function icons(view, width = 120) {
@@ -123,7 +120,6 @@ describe("agent kind icons", () => {
     for (const shape of shapes) {
       expect(Bun.stringWidth(shape)).toBe(1);
       expect(shape).not.toBe("?");
-      // pi's own mark is the Greek letter.
       if (shape !== "π") expect(shape).not.toMatch(/[\p{L}\p{N}]/u);
     }
   });

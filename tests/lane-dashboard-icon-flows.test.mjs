@@ -47,14 +47,17 @@ test("late Rex artwork replaces the symbol and follows tab and theme changes", a
     app.display.writes.length = 0;
     app.type("\t");
     await until(() => output().includes("a=p,"), "Agents restores the logo");
+    app.display.writes.length = 0;
     app.type("H");
-    await until(() => output().includes("a=d,d=i,"), "overlay removes images above the text layer");
+    await until(() => app.frame.lines.some(line => line.includes("Prompt history:")), "overlay opens");
+    expect(output()).toContain("a=d,d=i,");
     expect(cell()).toBe("✳");
     expect(app.frame.hits.every(hit => hit.action.startsWith("prompt"))).toBe(true);
     app.display.writes.length = 0;
     app.type("\x1b");
     await until(() => output().includes("a=p,"), "Esc restores the image");
     expect(output()).not.toContain("a=t,");
+    app.display.writes.length = 0;
     app.type("T");
     await until(() => cell() === "✳", "Graphite Code uses a symbol");
     expect(output()).toContain("a=d,d=i,");
@@ -75,16 +78,18 @@ test.each([
   ["Tuios", { TUIOS_ENV: "1" }, undefined, "CC"],
   ["explicit Herdr", {}, "herdr", "CC"],
   ["explicit Tuios", { REX_BLOCK: "outer" }, "tuios", "CC"],
+  ["Rex target inside Herdr", { HERDR_ENV: "1", REX_BLOCK: "outer" }, "rex", "CC"],
+  ["Rex target inside Tuios", { TUIOS_ENV: "1", REX_BLOCK: "outer" }, "rex", "CC"],
   ["monochrome Rex", { REX_BLOCK: "probe" }, "rex", "✳"],
 ])("%s chooses the appropriate fallback even when Rex is available", async (_, env, mux, expected) => {
   const inherited = process.env.NO_COLOR;
-  if (mux === "rex") process.env.NO_COLOR = "1";
+  if (expected === "✳") process.env.NO_COLOR = "1";
   else delete process.env.NO_COLOR;
   const { app, cell, output } = start(async () => new Map([["claude", "Y2xhdWRl"]]), env, mux);
   try {
     await until(() => cell() === expected, "agent identity");
     expect(output()).not.toContain("\x1b_G");
-    expect(app.frame.lines[3].includes("38;2;217;119;87")).toBe(mux !== "rex");
+    expect(app.frame.lines[3].includes("38;2;217;119;87")).toBe(expected === "CC");
   } finally {
     if (inherited === undefined) delete process.env.NO_COLOR;
     else process.env.NO_COLOR = inherited;

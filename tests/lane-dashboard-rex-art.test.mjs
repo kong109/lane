@@ -15,7 +15,6 @@ const BUNDLE = "/Applications/Rex.app/Contents/Resources/SuperBlockIcons_SuperBl
 const png = (tail = "synthetic") =>
   Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(tail)]).toString("base64");
 
-/** The alpha of one 40px icon, as the app answers it. */
 const mask = (alpha = 255, size = 1_600) => Buffer.alloc(size, alpha).toString("base64");
 
 /** @param {number[]} color */
@@ -87,7 +86,6 @@ describe("when Rex art loads", () => {
 
   test("darkens a pale color only for a light background", async () => {
     const { system } = await mac(JSON.stringify({ agy: mask() }));
-    // The top middle of the Antigravity mark is its yellow.
     const crown = async (/** @type {boolean} */ light) =>
       pixels((await loadRexArt(REX, light, system)).get("agy"))[2 * 40 + 20];
     expect(await crown(false)).toEqual([255, 228, 50, 255]);
@@ -234,7 +232,6 @@ describe.skipIf(process.platform !== "darwin" || !existsSync(BUNDLE))("the insta
 
   test("draws agy in the four Antigravity colors where the mark has them", async () => {
     const image = pixels((await loadRexArt(REX)).get("agy"));
-    /** The middle of the solid pixels that match. */
     const middle = (/** @type {(red: number, green: number, blue: number) => boolean} */ matches) => {
       const at = image.flatMap(([red, green, blue, alpha], index) =>
         alpha === 255 && matches(red, green, blue) ? [[index % 40, Math.floor(index / 40)]] : [],

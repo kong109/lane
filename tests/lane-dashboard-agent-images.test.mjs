@@ -34,7 +34,6 @@ test("no image commands for missing artwork or untrusted names", () => {
 
 const art = () => new Map([["claude", "AAAA"], ["codex", "BBBB"]]);
 
-/** Each placement as `[line, column, image]`, with the image named by its PNG. */
 function placed(out, ids) {
   return [...out.matchAll(/\x1b\[(\d+);(\d+)H\x1b_Gq=2,a=p,i=(\d+),/g)]
     .map(([, line, column, id]) => [Number(line), Number(column), ids.get(id)]);
@@ -89,7 +88,6 @@ test("artwork that arrives late replaces each symbol without leaving it behind",
   for (const [kind, png] of art()) icons.set(kind, png);
   const after = render(state, 80, 24);
   expect(after.lines.slice(3, 6).join("")).not.toMatch(/[⬡✳]/);
-  // The screen writer erases and rewrites every line that changed.
   const dirty = new Set(after.lines.flatMap((line, y) => (line === before.lines[y] ? [] : [y])));
   expect([...dirty]).toEqual([3, 4, 5]);
   const out = images.paint(after.hits, rows, dirty);

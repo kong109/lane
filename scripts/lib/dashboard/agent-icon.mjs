@@ -7,7 +7,7 @@ import { PLAIN } from "./render-text.mjs";
  * @typedef {import("./render-format.mjs").State} State
  */
 
-/** @type {ReadonlyMap<string, [string, string]>} Symbol and short label for each CLI. */
+/** @type {ReadonlyMap<string, [string, string]>} */
 const IDENTITIES = new Map(Object.entries({
   claude: ["✳", "CC"],
   codex: ["⬡", "CX"],
@@ -36,7 +36,7 @@ export function monochrome(state) {
 /**
  * @param {string | null | undefined} kind
  * @param {Frame} frame
- * @returns {import("./render-text.mjs").Span[]} a dimmed generic symbol for a kind lane does not know
+ * @returns {import("./render-text.mjs").Span[]}
  */
 export function agentIconSpans(kind, { state, palette }) {
   const key = kind ?? "";
