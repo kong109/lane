@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { DASHBOARD_DEFAULTS } from "../scripts/lib/config.mjs";
 import { defaultContext } from "../scripts/lib/context.mjs";
 import { carryOver, runDashboard, runDashboardWith } from "../scripts/lib/dashboard/runtime.mjs";
+import { recordJump } from "../scripts/lib/dashboard/model.mjs";
 import { LaneError } from "../scripts/lib/errors.mjs";
 
 const FAST = {
@@ -189,7 +190,7 @@ async function start(setup = {}) {
         state = {
           config, tab: opts.tab ?? "agents", sort: prefs.sort, worktreeSort: prefs.worktreeSort,
           sessionOnly: opts.session ?? prefs.sessionOnly, hideStale: prefs.hideStale,
-          previewSize: opts.previewSize ?? prefs.previewSize, theme: prefs.theme, lastId: prefs.lastId,
+          previewSize: opts.previewSize ?? prefs.previewSize, theme: prefs.theme, lastId: prefs.lastId, jumpId: prefs.jumpedId,
           baseByProject: { ...prefs.baseByProject }, project: null, filter: "", mode: "normal", snapshot: null,
           rows: [], index: 0, previewScroll: 0, preview: "", message: "", loading: false, dialog: null, diff: null,
         };
@@ -207,8 +208,10 @@ async function start(setup = {}) {
       },
       preferences: (/** @type {any} */ model) => ({
         sort: model.sort, worktreeSort: model.worktreeSort, sessionOnly: model.sessionOnly, hideStale: model.hideStale,
-        previewSize: model.previewSize, theme: model.theme, lastId: model.lastId, baseByProject: model.baseByProject,
+        previewSize: model.previewSize, theme: model.theme, lastId: model.lastId, jumpedId: model.jumpId, baseByProject: model.baseByProject,
       }),
+      recordJump,
+      helpCommands: () => [{ key: "?", label: "Help" }],
       commands: () => [{ key: "q", label: "Quit" }],
       hitAt: (/** @type {any[]} */ all, /** @type {any} */ event) =>
         all.find((hit) => event.x >= hit.x && event.x < hit.x + hit.w && event.y >= hit.y && event.y < hit.y + hit.h),
@@ -810,17 +813,20 @@ describe("input mode", () => {
     stuck.open();
   });
 
-  test("ends when the agent leaves the list, so keys never reach the row that took its place", async () => {
+  test("pauses when the agent disappears and never treats typed input as dashboard commands", async () => {
     let agents = [row("a"), row("b")];
     const h = await (await start({ api: { refresh: async () => snap(agents) } })).ready();
     h.type("i");
     await h.sees("mode=input");
     agents = [row("b")];
-    await h.sees("message=Left input mode: the selected agent changed");
-    h.type("x");
+    await h.sees("message=Input paused: the selected agent is unavailable");
+    h.type("qx");
     await sleep(20);
     expect(h.count("act")).toBe(0);
-    expect(h.state.mode).toBe("normal");
+    expect(h.state.mode).toBe("input");
+    expect(h.outcome).toEqual({});
+    h.type("\x1b");
+    await h.sees("mode=normal");
   });
 
   test("polls the preview faster while typing to an agent", async () => {

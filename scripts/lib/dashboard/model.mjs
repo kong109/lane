@@ -60,6 +60,7 @@
  * @property {number} previewSize
  * @property {string} theme
  * @property {string | null} lastId
+ * @property {string | null} jumpedId
  * @property {Record<string, string>} baseByProject
  */
 /**
@@ -189,7 +190,7 @@ export function createModel(config = {}, prefs = {}, opts = {}) {
     tip: true,
     pageSize: 10,
     inputId: null,
-    jumpId: null,
+    jumpId: typeof prefs.jumpedId === "string" ? prefs.jumpedId : null,
     selected: { agents: null, worktrees: null },
     saved,
     click: null,
@@ -208,7 +209,8 @@ export function preferences(state) {
     hideStale: state.hideStale,
     previewSize: "previewSize" in state.saved ? (state.saved.previewSize ?? previewPercent(state.config.preview_size) ?? 60) : state.previewSize,
     theme: state.theme,
-    lastId: state.jumpId ?? state.lastId,
+    lastId: state.lastId,
+    jumpedId: state.jumpId,
     baseByProject: { ...state.baseByProject },
   };
 }

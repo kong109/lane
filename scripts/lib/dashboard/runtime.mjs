@@ -10,7 +10,7 @@ import { loadSettings, saveSettings } from "./settings.mjs";
  * @typedef {{ type: "key", key: string, raw: string }
  *   | { type: "paste", text: string }
  *   | { type: "mouse", x: number, y: number, button: "left" | "right" | "up" | "down" }} InputEvent
- * @typedef {{ type: string, event?: InputEvent, key?: string, text?: string }} Effect
+ * @typedef {{ type: string, row?: Row, event?: InputEvent, key?: string, text?: string }} Effect
  * @typedef {{ x: number, y: number, w: number, h: number, action: string, value?: any }} Hit
  * @typedef {{ tab?: "agents" | "worktrees", session?: boolean, diff?: boolean, previewSize?: number, mux?: string }} DashboardOpts
  */
@@ -20,7 +20,7 @@ import { loadSettings, saveSettings } from "./settings.mjs";
  *
  * @typedef {object} Modules
  * @property {{ loadSettings: Function, saveSettings: Function }} settings
- * @property {{ createModel: Function, setSnapshot: Function, updateRows: Function, preferences: Function, commands: Function, handleEvent: Function, hitAt: Function }} model
+ * @property {{ createModel: Function, setSnapshot: Function, updateRows: Function, preferences: Function, recordJump: Function, helpCommands: Function, commands: Function, handleEvent: Function, hitAt: Function }} model
  * @property {{ render: (state: any, width: number, height: number) => { lines: string[], hits: Hit[], pageSize: number } }} render
  * @property {{ refresh: Function }} data
  * @property {{ gitLog: Function }} metadata
@@ -273,7 +273,6 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
       });
   }
 
-  // ── Status line ──────────────────────────────────────────────
 
   /** @param {unknown} text */
   function say(text) {
@@ -310,7 +309,6 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
   /** @type {Context} */
   const quiet = { ...context, stdout: captured, stderr: captured };
 
-  // ── Rendering ────────────────────────────────────────────────
 
   let renderQueued = false;
   let awaitingDrain = false;
@@ -339,6 +337,8 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
       const { width, height } = screen.size();
       const { lines, hits, pageSize } = modules.render.render(state, width, height);
       frame = { hits, pageSize };
+      state.pageSize = pageSize;
+      state.previewRows = hits.find(hit => hit.action === "preview")?.h;
       screen.paint(lines, height);
     } catch (err) {
       finish(1, err);
@@ -356,7 +356,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
 
   /**
    * Keys typed for one agent must never reach the agent that took its place in the list,
-   * so input mode ends when the row it was entered on is no longer the selected one.
+   * so a missing target suspends forwarding until it returns or the user exits input mode.
    * @returns {boolean} whether keys may go to the selected row
    */
   function holdInputTarget() {
@@ -367,9 +367,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     const id = currentRow()?.id ?? null;
     inputTarget ??= id;
     if (id !== null && id === inputTarget) return true;
-    state.mode = "normal";
-    inputTarget = null;
-    state.message = "Left input mode: the selected agent changed";
+    state.message = "Input paused: the selected agent is unavailable";
     return false;
   }
 
@@ -402,11 +400,8 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     if (!saveTimer && Object.keys(changedPrefs()).length > 0) saveTimer = later(t.save, persist);
   }
 
-  // ── Preferences ──────────────────────────────────────────────
 
-  /** @type {string | null} */
-  let jumpedId = prefs.jumpedId ?? null;
-  const currentPrefs = () => ({ ...model.preferences(state), jumpedId });
+  const currentPrefs = () => model.preferences(state);
   // Starts from the opening state, so a flag such as --preview-size is never saved as a preference.
   /** @type {Record<string, unknown>} */
   let saved = currentPrefs();
@@ -431,7 +426,6 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
       .catch((err) => notice(messageOf(err)));
   }
 
-  // ── Snapshots ────────────────────────────────────────────────
 
   /** @type {{ since: number } | null} */
   let scan = null;
@@ -490,7 +484,6 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     }
   }
 
-  // ── Preview ──────────────────────────────────────────────────
 
   /** @type {Map<string, string>} What each row last showed, so moving back to it is not a blank pane. */
   const previews = new Map();
@@ -534,7 +527,6 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     schedulePreview(row.host === "local" ? t.preview : t.remotePreview);
   }
 
-  // ── Effects ──────────────────────────────────────────────────
 
   /**
    * @param {string} action
@@ -560,8 +552,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
   /** @param {Row} row */
   async function jump(row) {
     const note = await act("jump", row);
-    if (jumpedId && jumpedId !== row.id) state.lastId = jumpedId;
-    jumpedId = row.id;
+    if (state.tab === "agents") model.recordJump(state, row.id);
     if (config.close_on_jump) return finish(0);
     if (note) say(note);
   }
@@ -639,7 +630,8 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
 
   /** @param {string} kind */
   async function openDialog(kind) {
-    return perform(await call(() => modules.dialogs.openDialog(state, kind, services)), currentRow());
+    const view = kind === "help" ? { ...services, commands: () => model.helpCommands(state) } : services;
+    return perform(await call(() => modules.dialogs.openDialog(state, kind, view)), currentRow());
   }
 
   /** @type {Record<string, (effect: Effect, row: Row) => unknown>} */
@@ -692,7 +684,6 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     }
   }
 
-  // ── Routing ──────────────────────────────────────────────────
 
   /**
    * The key a mouse event stands for in the open dialog, or nothing.
@@ -748,10 +739,10 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
       return perform(effect, diffTarget?.row ?? row);
     }
     // The row is read after the model ran: a number key or a double click selects it and jumps in one event.
-    return perform(model.handleEvent(state, event, frame.hits), currentRow());
+    const effect = model.handleEvent(state, event, frame.hits);
+    return perform(effect, effect?.row ?? currentRow());
   }
 
-  // ── Input queue ──────────────────────────────────────────────
 
   /** @type {Array<InputEvent | (() => Promise<unknown>)>} */
   const queue = [];
@@ -802,7 +793,6 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     drain();
   }
 
-  // ── Terminal lifecycle ───────────────────────────────────────
 
   const decoder = modules.input.createDecoder(receive);
   const wasRaw = Boolean(input.isRaw);

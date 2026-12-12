@@ -426,7 +426,11 @@ describe("effects", () => {
     expect(press(state, "Backspace")).toMatchObject({ type: "last", id: "a", row: { id: "a" } });
     recordJump(state, "a");
     expect(press(state, "Backspace")).toMatchObject({ type: "last", id: "d" });
-    expect(preferences(state).lastId).toBe("a");
+    const resumed = createModel({}, preferences(state));
+    setSnapshot(resumed, state.snapshot);
+    expect(press(resumed, "Backspace")).toMatchObject({ type: "last", id: "d" });
+    recordJump(resumed, "d");
+    expect(press(resumed, "Backspace")).toMatchObject({ type: "last", id: "a" });
   });
 
   test("a saved last agent that no longer exists is reported, not jumped to", () => {
@@ -536,6 +540,7 @@ describe("view settings", () => {
       previewSize: 70,
       theme: "emberforge",
       lastId: null,
+      jumpedId: null,
       baseByProject: { lane: "develop" },
     });
   });
