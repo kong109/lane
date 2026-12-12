@@ -392,6 +392,15 @@ describe("remove", () => {
     expect(services.calls.act[0].options).toEqual({ keepBranch: true, force: false });
   });
 
+  test("keeps the branch by default when merge status is unknown", async () => {
+    const state = makeState({ worktrees: [MAIN, row({ merged: null })] });
+    const services = makeServices();
+    await openDialog(state, "remove", services);
+    expect(state.dialog.lines).toContain("Could not verify whether this branch was merged.");
+    await press(state, services, "y");
+    expect(services.calls.act[0].options.keepBranch).toBe(true);
+  });
+
   test("makes a dirty worktree arm force before y works", async () => {
     const state = makeState();
     const services = makeServices({ status: " M file.txt\0" });
@@ -495,15 +504,15 @@ describe("sweep", () => {
     expect(state.dialog).toMatchObject({ kind: "sweep", title: "Sweep", lines: [], index: 0 });
     expect(state.dialog.items).toEqual([
       "[x] merged-pr (PR merged)",
-      "[x] closed-pr (PR closed)",
-      "[x] gone (upstream gone)",
+      "[ ] closed-pr (PR closed, keep branch)",
+      "[ ] gone (upstream gone, keep branch)",
       "[x] local (merged locally)",
       "[ ] fresh (merged locally)",
       "[ ] dirty (PR merged, dirty)",
       "[ ] unknown (upstream gone, state unknown)",
       "[ ] busy (PR merged, agent working)",
     ]);
-    expect(state.dialog.footer).toBe("Space toggle  Enter remove (4)  Esc cancel");
+    expect(state.dialog.footer).toBe("Space toggle  Enter remove (2)  Esc cancel");
   });
 
   test("never offers the main, kept, foreign, unmerged, open-PR or current worktree", async () => {
@@ -544,11 +553,11 @@ describe("sweep", () => {
         if (target.id === "w-closed") throw new Error("locked");
       },
     });
-    await press(state, services, "Down", "Down", " ");
+    await press(state, services, "Down", " ");
     expect(await press(state, services, "Enter")).toEqual({ type: "refresh" });
     expect(services.calls.act.map(({ action, target, options }) => [action, target.id, options])).toEqual([
       ["remove", "w-merged", { keepBranch: false, force: false }],
-      ["remove", "w-closed", { keepBranch: false, force: false }],
+      ["remove", "w-closed", { keepBranch: true, force: false }],
     ]);
     expect(services.calls.progress).toEqual(["Removing 'merged-pr'...", "Removing 'closed-pr'..."]);
     expect(state.dialog).toBeNull();
@@ -560,6 +569,7 @@ describe("sweep", () => {
     const { state, services } = await open([merged, closed], {}, {
       act: () => new Promise((resolve) => { release = resolve; }),
     });
+    await press(state, services, "Down", " ");
     const running = press(state, services, "Enter");
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(state.dialog).toMatchObject({ lines: ["Removing worktrees...", "merged-pr (1/2)"], items: [] });
@@ -929,7 +939,7 @@ describe("mouse", () => {
     const services = makeServices();
     await openDialog(state, "sweep", services);
     expect(await dialogEvent(state, { type: "item", index: 1 }, services)).toBeNull();
-    expect(state.dialog.items).toEqual(["[x] merged-pr (PR merged)", "[ ] two (PR closed)"]);
+    expect(state.dialog.items).toEqual(["[x] merged-pr (PR merged)", "[x] two (PR closed, keep branch)"]);
     expect(services.calls.act).toEqual([]);
   });
 

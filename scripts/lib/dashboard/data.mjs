@@ -35,7 +35,8 @@ import { laneStatus } from "../status.mjs";
  *   current: boolean,
  *   order: number,
  *   base: string | null,
- *   git: { added: number, deleted: number, branchAdded: number, branchDeleted: number, gone: boolean } | null,
+ *   checks?: "pending" | "pass" | "fail" | null,
+ *   git: { head?: string | null, added: number, deleted: number, branchAdded: number, branchDeleted: number, gone: boolean } | null,
  *   pr: { number: number, title: string, url: string, state: "OPEN" | "CLOSED" | "MERGED",
  *     checks: "pending" | "pass" | "fail" | null, issues: string } | null,
  * }} Row
@@ -45,7 +46,7 @@ import { laneStatus } from "../status.mjs";
  * @typedef {(context: Context, rows: Row[], mux: string | undefined, baseByProject: Record<string, string>) => Promise<Row[]>} Enrich
  * @typedef {{
  *   hosts: Map<string, { worktrees: Row[], agents: Row[] }>,
- *   details: Map<string, Partial<Pick<Row, "git" | "base" | "pr">>>,
+ *   details: Map<string, Partial<Pick<Row, "git" | "base" | "pr" | "merged" | "checks">>>,
  *   cwds: Map<string, string[]>,
  * }} Memory what the last refresh found, so the next one neither flickers nor rescans
  */
@@ -387,7 +388,7 @@ function controllers(pointers, worktrees) {
 
 /** @param {Row} row */
 function detailKey(row) {
-  return `${row.host}\0${row.path}`;
+  return `${row.host}\0${row.path}\0${row.branch ?? ""}`;
 }
 
 /**
@@ -552,8 +553,8 @@ export async function refreshWith(context, mux, onSnapshot, baseByProject, { enr
     try {
       const enriched = await enrich(context, rows, mux, baseByProject);
       rows.forEach((row, index) => {
-        const { git = null, pr = null, base } = enriched[index] ?? row;
-        memory.details.set(detailKey(row), base == null ? { git, pr } : { git, pr, base });
+        const { git = null, pr = null, base, merged, checks = null } = enriched[index] ?? row;
+        memory.details.set(detailKey(row), { git, pr, checks, merged, ...(base == null ? {} : { base }) });
       });
     } catch (err) {
       warn(`${host}: cannot read Git details (${err.message})`);
@@ -578,13 +579,6 @@ export async function refreshWith(context, mux, onSnapshot, baseByProject, { enr
  * @returns {Promise<Snapshot>}
  */
 export async function refresh(context, mux, onSnapshot, baseByProject = {}) {
-  /** @type {Enrich | null} */
-  let enrich = null;
-  try {
-    ({ enrich } = await import("./metadata.mjs"));
-  } catch (err) {
-    // Git details come from a sibling module. Without it the dashboard still lists every row.
-    if (!/Cannot find module ['"][^'"]*metadata\.mjs['"]/.test(String(err?.message))) throw err;
-  }
+  const { enrich } = await import("./metadata.mjs");
   return refreshWith(context, mux, onSnapshot, baseByProject, { enrich });
 }

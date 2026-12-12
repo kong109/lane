@@ -353,7 +353,7 @@ test("fills Git details once per worktree and keeps them while the next refresh 
   rex = rexServer({});
   context.cwd = app;
   const asked = [];
-  const details = { git: { added: 3, deleted: 1, branchAdded: 9, branchDeleted: 2, gone: false }, base: "release" };
+  const details = { merged: "unmerged", checks: "fail", git: { added: 3, deleted: 1, branchAdded: 9, branchDeleted: 2, gone: false }, base: "release" };
   const enrich = async (_context, rows, mux, baseByProject) => {
     asked.push({ paths: rows.map(row => row.path), mux, baseByProject });
     return rows.map(row => (row.path === topic ? { ...row, ...details, pr: { number: 7 } } : { ...row }));
@@ -376,7 +376,7 @@ test("fills Git details once per worktree and keeps them while the next refresh 
   for (const shown of [...emitted, again]) expect(shown.agents[0]).toMatchObject(details);
 }, 30000);
 
-test("refresh works before the Git details module exists and after", async () => {
+test("refresh loads Git details on demand", async () => {
   const app = await repo("app");
   context.cwd = app;
   const snapshot = await refresh(context, undefined, null);

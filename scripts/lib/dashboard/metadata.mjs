@@ -547,7 +547,7 @@ export async function enrich(context, rows, mux, baseByProject) {
       ...row,
       git: detail
         ? {
-          added: detail.added, deleted: detail.deleted,
+          head: detail.head, added: detail.added, deleted: detail.deleted,
           branchAdded: detail.branchAdded, branchDeleted: detail.branchDeleted, gone: detail.gone,
           upstream: detail.upstream === true, trunk: detail.trunk === true,
         }

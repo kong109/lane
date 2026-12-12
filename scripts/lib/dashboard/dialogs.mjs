@@ -391,7 +391,7 @@ const remove = {
       target: row,
       name,
       dirty,
-      keepBranch: false,
+      keepBranch: row.merged === null && row.branch !== null,
       armed: false,
     };
   },
@@ -401,6 +401,7 @@ const remove = {
       dialog.dirty === true && "Has uncommitted changes.",
       dialog.dirty === null && "Could not check for uncommitted changes.",
       row.merged === "unmerged" && "Has unmerged commits.",
+      row.merged === null && "Could not verify whether this branch was merged.",
       row.kept && "Marked keep.",
       row.status === "working" && "An agent is working here.",
     ].filter(Boolean);
@@ -512,12 +513,14 @@ function sweepCandidates(state, services) {
     const blocked = sweepBlock(row);
     // An upstream that is gone says nothing about commits made after the pull request.
     const unproven = reason === "upstream gone" && row.pr?.outdated;
-    const hold = row.status === "working" ? "agent working" : unproven ? "new commits" : null;
+    const keepBranch = reason === "PR closed" || reason === "upstream gone";
+    const hold = row.status === "working" ? "agent working" : unproven ? "new commits" : keepBranch ? "keep branch" : null;
     const where = `${manyProjects ? `${plain(row.project)}/` : ""}${nameOf(row)}${row.host === "local" ? "" : ` @${plain(row.host)}`}`;
     return {
       row,
       name: where,
       reason,
+      keepBranch,
       blocked,
       note: blocked ?? hold,
       ticked: !blocked && !hold && (reason !== "merged locally" || row.stale === true),
@@ -535,10 +538,10 @@ async function runSweep(state, dialog, services) {
   const chosen = dialog.candidates.filter((candidate) => candidate.ticked);
   if (chosen.length === 0) return close(state);
   let failed = 0;
-  for (const [index, { row, name }] of chosen.entries()) {
+  for (const [index, { row, name, keepBranch }] of chosen.entries()) {
     dialog.busy = `${name} (${index + 1}/${chosen.length})`;
     sweep.view(dialog);
-    if (!(await removeRow(state, services, row, name, { keepBranch: false, force: false }))) failed += 1;
+    if (!(await removeRow(state, services, row, name, { keepBranch, force: false }))) failed += 1;
   }
   if (state.dialog === dialog) state.dialog = null;
   state.message = failed

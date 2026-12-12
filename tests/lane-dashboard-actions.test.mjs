@@ -656,12 +656,16 @@ describe("remove", () => {
       const { ctx, repo, wt, row } = await laneFixture(tmp);
       await commitFile(wt, "work.txt", "work\n");
 
-      await expect(act(ctx, "rex", "remove", { ...row, merged: true })).rejects.toThrow("not merged");
+      await expect(act(ctx, "rex", "remove", { ...row, merged: "merged" })).rejects.toThrow("not merged");
       await expect(act(ctx, "rex", "remove", { ...row, merged: null })).rejects.toThrow("not merged");
       expect(existsSync(wt)).toBe(true);
       expect(branchExists(repo, "feat-alpha")).toBe(true);
 
-      expect(await act(ctx, "rex", "remove", { ...row, merged: false })).toBe("Removed 'alpha'");
+      await expect(act(ctx, "rex", "remove", {
+        ...row, merged: "unmerged", git: { head: "0".repeat(40) },
+      })).rejects.toThrow("changed commits");
+      expect(branchExists(repo, "feat-alpha")).toBe(true);
+      expect(await act(ctx, "rex", "remove", { ...row, merged: "unmerged" })).toBe("Removed 'alpha'");
       expect(existsSync(wt)).toBe(false);
       expect(branchExists(repo, "feat-alpha")).toBe(false);
     });

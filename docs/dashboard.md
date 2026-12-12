@@ -63,7 +63,7 @@ On **Worktrees**, press `a` and type a branch name. Use `Tab` to complete it, `C
 
 To keep a worktree and close its window, use `c`. To remove the worktree, use `r` and check the branch and path in the confirmation. Review whether Lane will keep the branch before you confirm.
 
-Press `R` to review a group of worktrees for removal. Use `Space` to change a selection. Press `Esc` to cancel or `Enter` to remove the selected worktrees.
+Press `R` to review a group of worktrees for removal. A closed pull request or a missing upstream alone leaves the row unchecked. Selecting one of these rows keeps the branch. Use `Space` to change a selection. Press `Esc` to cancel or `Enter` to remove the selected worktrees.
 
 ## Settings
 

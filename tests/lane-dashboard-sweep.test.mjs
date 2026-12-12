@@ -209,7 +209,7 @@ test("keeps merged and closed pull requests and a gone upstream as reasons", asy
   expect(rows.map(({ pr }) => pr?.outdated ?? false)).toEqual([false, false, false, false, false, false]);
   expect(rows[3].git).toMatchObject({ gone: true, upstream: true });
   expect((await sweep(rows)).items).toEqual([
-    "[x] squashed (PR merged)", "[x] closed (PR closed)", "[x] gone (upstream gone)", "[x] behind (PR merged)",
+    "[x] squashed (PR merged)", "[ ] closed (PR closed, keep branch)", "[ ] gone (upstream gone, keep branch)", "[x] behind (PR merged)",
   ]);
   // Only the branch that trails its pull request needed a second look on the host.
   expect(calls.node).toHaveLength(2);

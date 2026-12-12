@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { sep } from "node:path";
 import { defaultContext } from "../context.mjs";
-import { currentBranch, defaultBranch, mainWorktreeRoot, normalizeGitPath, probeGitDir } from "../git.mjs";
+import { currentBranch, defaultBranch, hostWorktreeHead, mainWorktreeRoot, normalizeGitPath, probeGitDir } from "../git.mjs";
 import { findTarget, readLane } from "../lanes.mjs";
 
 /**
@@ -11,6 +11,7 @@ import { findTarget, readLane } from "../lanes.mjs";
  * @typedef {import("../types.mjs").LaneDriver} LaneDriver
  * @typedef {import("../dashboard-table.mjs").DashboardRow & {
  *   lane?: Lane | null,
+ *   git?: { head?: string | null } | null,
  *   mux?: string | null,
  *   session?: string | null,
  *   cwd?: string | null,
@@ -258,7 +259,7 @@ export async function recheck(context, mux, row) {
   if (shown && lane && (shown.handle !== lane.handle || shown.project !== lane.project)) throw changed();
 
   const branch = await currentBranch(io, row.path).catch(() => null);
-  if (row.branch && branch && row.branch !== branch) throw changed();
+  if (row.branch !== undefined && row.branch !== branch) throw changed();
 
   const mainRoot = await mainWorktreeRoot(io, row.path);
   const main = samePath(host, mainRoot, row.path);
@@ -385,13 +386,16 @@ export async function removeRow(context, mux, driver, row, options) {
   }
 
   const name = await exactName(context, row, checked);
+  if (row.git?.head && await hostWorktreeHead(checked.io, row.path) !== row.git.head) {
+    throw new Error(`'${label}' has changed commits. Refresh and confirm again.`);
+  }
   const force = options.force === true;
   const argv = ["remove"];
   if (force) argv.push("--force");
   if (options.keepBranch === true) argv.push("--keep-branch");
   argv.push("--", name);
 
-  const answer = force || row.merged === false ? "y" : "";
+  const answer = force || row.merged === "unmerged" ? "y" : "";
   const { out } = await runService(context, checked.cwd, argv, async () => answer);
   if (/\bAborted\.\s*$/.test(out)) {
     throw new Error(`'${label}' has commits that are not merged; refresh and confirm again`);
