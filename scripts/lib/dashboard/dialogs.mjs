@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 
 import { isClean, normalizeGitPath } from "../git.mjs";
+import { tableColumns } from "./render-table.mjs";
 import { add } from "./dialogs-add.mjs";
 import {
   clamp,
@@ -82,6 +83,58 @@ const warnings = {
     if (["Esc", "q", "W"].includes(event.key)) return close(state);
     if (["Down", "j"].includes(event.key)) dialog.page = clamp(dialog.page + 1, dialog.messages.length);
     if (["Up", "k"].includes(event.key)) dialog.page = clamp(dialog.page - 1, dialog.messages.length);
+    return null;
+  },
+};
+
+/** @type {Kind} */
+const columns = {
+  click: " ",
+  open(state) {
+    return {
+      kind: "columns", title: state.tab === "worktrees" ? "Worktree columns" : "Agent columns",
+      choices: tableColumns(state), index: 0, items: [], lines: [], reset: false,
+      footer: "Space toggle  Enter save  Esc cancel",
+    };
+  },
+  view(dialog) {
+    dialog.items = dialog.choices.map(({ name, column, visible }) => {
+      const label = name === "number" ? "Number" : name === "window" ? "Window" : column.header;
+      return (visible ? "[x] " : "[ ] ") + label;
+    });
+    dialog.lines = [dialog.warning || "K move up  J move down  r reset"];
+  },
+  on(state, dialog, event) {
+    if (event.type !== "key") return null;
+    const { key } = event;
+    const { choices, index } = dialog;
+    dialog.warning = "";
+    if (key === "Esc" || key === "q") return close(state);
+    if (key === "Enter") {
+      const names = choices.filter(choice => choice.visible).map(choice => choice.name);
+      const pref = state.tab === "worktrees" ? "worktreeColumns" : "agentColumns";
+      state[pref] = dialog.reset ? null : names;
+      return close(state);
+    }
+    if (key === "r") {
+      dialog.choices = tableColumns(state, true);
+      dialog.index = 0;
+      dialog.reset = true;
+    } else if (key === " ") {
+      if (choices[index].visible && choices.filter(c => c.visible).length === 1) {
+        dialog.warning = "Keep at least one column visible";
+        return null;
+      }
+      choices[index].visible = !choices[index].visible;
+      dialog.reset = false;
+    } else if (key === "J" || key === "K" || key === "Left" || key === "Right") {
+      const to = clamp(index + (key === "J" || key === "Right" ? 1 : -1), choices.length);
+      [choices[index], choices[to]] = [choices[to], choices[index]];
+      dialog.index = to;
+      dialog.reset = false;
+    } else {
+      step(dialog, event, VIM);
+    }
     return null;
   },
 };
@@ -612,7 +665,7 @@ const sweep = {
 };
 
 /** @type {Map<string, Kind>} */
-const KINDS = new Map(Object.entries({ help, warnings, palette, menu, kill, close: closeWindow, remove, sweep, add, base, project }));
+const KINDS = new Map(Object.entries({ help, warnings, columns, palette, menu, kill, close: closeWindow, remove, sweep, add, base, project }));
 
 /**
  * Open a dialog of `kind` for the row under the cursor and keep that row as its target.

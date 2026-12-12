@@ -150,6 +150,38 @@ test("W lets users revisit scan warnings and read each affected path", async () 
   expect(state.dialog).toBeNull();
 });
 
+describe("column picker", () => {
+  test("starts from configuration, toggles and moves columns, applies to one tab, and resets", async () => {
+    const state = makeState({ config: { worktree_columns: ["git", "worktree", "mux"] }, agentColumns: ["title"] });
+    const services = makeServices();
+    await openDialog(state, "columns", services);
+    expect(state.dialog.items.slice(0, 3)).toEqual(["[x] Git", "[x] Worktree", "[x] Mux"]);
+    await press(state, services, "J", "j", " ", "Enter");
+    expect(state.worktreeColumns).toEqual(["worktree", "git"]);
+    expect(state.agentColumns).toEqual(["title"]);
+    await openDialog(state, "columns", services);
+    await press(state, services, " ", "Esc");
+    expect(state.worktreeColumns).toEqual(["worktree", "git"]);
+    await openDialog(state, "columns", services);
+    await press(state, services, "r", "Enter");
+    expect(state.worktreeColumns).toBeNull();
+  });
+
+  test("offers all agent columns and keeps at least one selected even on an empty tab", async () => {
+    const state = makeState({ tab: "agents", rows: [], agentColumns: ["title"] });
+    const services = makeServices();
+    await openDialog(state, "columns", services);
+    expect(state.dialog.items).toContain("[ ] Prompt");
+    expect(state.dialog.items).not.toContain("[ ] Mux");
+    await press(state, services, " ");
+    expect(state.dialog.items[0]).toBe("[x] Title");
+    const machine = state.dialog.items.indexOf("[ ] Machine");
+    await dialogEvent(state, { type: "item", index: machine }, services);
+    await press(state, services, "Enter");
+    expect(state.agentColumns).toEqual(["title", "machine"]);
+  });
+});
+
 describe("help", () => {
   test("lists every shortcut under the title of the active view", async () => {
     const state = makeState({ tab: "agents" });

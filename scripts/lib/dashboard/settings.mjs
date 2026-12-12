@@ -14,6 +14,9 @@ import { loadDashboardConfig } from "../config.mjs";
  * @typedef {object} DashboardPrefs
  * @property {DashboardConfig["sort_mode"]} sort
  * @property {"natural" | "age"} worktreeSort
+ * @property {"both" | "primary" | "linked"} worktreeView
+ * @property {string[] | null} [agentColumns]
+ * @property {string[] | null} [worktreeColumns]
  * @property {boolean} sessionOnly
  * @property {boolean} hideStale
  * @property {number} previewSize
@@ -28,6 +31,14 @@ const WORKTREE_SORTS = ["natural", "age"];
 const MAX_TEXT = 512;
 
 /** @param {unknown} value */
+function readColumns(value) {
+  if (value === null) return null;
+  if (!Array.isArray(value)) return undefined;
+  const names = value.filter(name => typeof name === "string" && /^[a-z_]+$/.test(name));
+  return names.length ? [...new Set(names)] : undefined;
+}
+
+/** @param {unknown} value */
 const isText = (value) => typeof value === "string" && value.length > 0 && value.length <= MAX_TEXT;
 
 /**
@@ -40,6 +51,9 @@ const READERS = {
   sort: (value) => (SORTS.includes(/** @type {string} */ (value)) ? /** @type {DashboardPrefs["sort"]} */ (value) : undefined),
   worktreeSort: (value) =>
     WORKTREE_SORTS.includes(/** @type {string} */ (value)) ? /** @type {"natural" | "age"} */ (value) : undefined,
+  worktreeView: value => value === "primary" || value === "linked" || value === "both" ? value : undefined,
+  agentColumns: readColumns,
+  worktreeColumns: readColumns,
   sessionOnly: (value) => (typeof value === "boolean" ? value : undefined),
   hideStale: (value) => (typeof value === "boolean" ? value : undefined),
   previewSize: (value) =>
@@ -103,6 +117,7 @@ export async function loadSettings(context) {
     prefs: {
       sort: config.sort_mode,
       worktreeSort: "natural",
+      worktreeView: "both",
       sessionOnly: false,
       hideStale: false,
       previewSize: config.preview_size,

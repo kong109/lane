@@ -56,7 +56,10 @@ import { PLAIN, clean } from "./render-text.mjs";
  * @property {Record<string, any>} [config]
  * @property {"agents" | "worktrees"} tab
  * @property {string} [sort]
+ * @property {string[] | null} [agentColumns]
+ * @property {string[] | null} [worktreeColumns]
  * @property {string} [worktreeSort]
+ * @property {"both" | "primary" | "linked"} [worktreeView]
  * @property {boolean} [sessionOnly]
  * @property {boolean} [hideStale]
  * @property {number} [previewSize]

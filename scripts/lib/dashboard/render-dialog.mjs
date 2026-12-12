@@ -69,6 +69,7 @@ function checkItem(frame, item, selected, width) {
 
 /** @type {Record<string, Shape>} */
 const SHAPES = {
+  columns: { layout: "list", width: () => 42, item: checkItem },
   warnings: { layout: "text", width: (_screen, content) => Math.max(36, content + 4) },
   help: { layout: "text", footer: "border", width: (_screen, content) => Math.max(44, content + 3) },
   palette: {

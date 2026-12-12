@@ -173,21 +173,24 @@ function worktreeBudget(tableWidth) {
 }
 
 /**
- * Resolve the configured column names to the columns worth drawing. A column
- * with nothing to show drops out, unless that would blank the table.
- *
- * @param {Record<string, Column>} registry
- * @param {unknown} configured
- * @param {string[]} defaults
- * @param {Row[]} rows
- * @returns {Array<{ name: string, column: Column }>}
+ * The picker and table use the same column names and order. A saved choice
+ * keeps even empty columns visible until the user restores the config.
+ * @param {State} state
+ * @param {boolean} [reset]
  */
-function resolveColumns(registry, configured, defaults, rows) {
-  const names = Array.isArray(configured) ? configured.filter((name) => Object.hasOwn(registry, name)) : [];
-  const unique = [...new Set(names.length > 0 ? names : defaults)];
-  const known = unique.map((name) => ({ name, column: registry[name] }));
-  const visible = known.filter(({ column }) => !column.when || column.when(rows));
-  return visible.length > 0 ? visible : known;
+export function tableColumns(state, reset = false) {
+  const worktrees = state.tab === "worktrees";
+  const registry = worktrees ? WORKTREE_COLUMNS : AGENT_COLUMNS;
+  const defaults = worktrees ? DEFAULT_WORKTREE_COLUMNS : DEFAULT_AGENT_COLUMNS;
+  const config = worktrees ? state.config?.worktree_columns : state.config?.agent_columns;
+  const saved = reset ? null : worktrees ? state.worktreeColumns : state.agentColumns;
+  const configured = saved ?? config;
+  const names = Array.isArray(configured) ? configured.filter(name => Object.hasOwn(registry, name)) : [];
+  const visible = new Set(names.length ? names : defaults);
+  const order = new Set([...visible, ...Object.keys(registry)]);
+  return [...order].map(name => ({
+    name, column: registry[name], visible: visible.has(name), explicit: Boolean(saved),
+  }));
 }
 
 /**
@@ -210,7 +213,7 @@ function paneSuffixes(rows) {
 }
 
 /**
- * @typedef {{ name: string, column: Column, cells: Span[][] }} Laid a column with the cell of every row
+ * @typedef {{ name: string, column: Column, cells: Span[][], explicit: boolean }} Laid a column with the cell of every row
  */
 
 /**
@@ -236,7 +239,7 @@ function columnWidths(columns, tableWidth, room) {
   const filling = columns[last]?.column.fill === true;
   const widths = columns.map(({ column, cells }, at) => {
     if (column.fixed !== undefined) return column.fixed;
-    if (filling && at === last) return 0;
+    if (filling && at === last) return columns[at].explicit ? floorOf(columns[at]) : 0;
     const min = column.min ?? 0;
     const max = typeof column.max === "function" ? column.max(tableWidth) : (column.max ?? Infinity);
     const content = cells.reduce((widest, cell) => Math.max(widest, spansWidth(cell)), cells.length > 0 ? 0 : min);
@@ -252,7 +255,7 @@ function columnWidths(columns, tableWidth, room) {
     widths[at] -= give;
     overflow -= give;
   }
-  if (filling) widths[last] = Math.max(0, -overflow);
+  if (filling) widths[last] = Math.max(0, widths[last] - overflow);
   return { widths, fits: filling ? widths[last] >= floorOf(columns[last]) : overflow <= 0 };
 }
 
@@ -267,13 +270,14 @@ function columnWidths(columns, tableWidth, room) {
  */
 function fitColumns(columns, tableWidth, room) {
   let kept = columns;
-  for (const name of [null, ...DROP_ORDER]) {
+  const dropOrder = columns[0]?.explicit ? columns.map(entry => entry.name).reverse() : DROP_ORDER;
+  for (const name of [null, ...dropOrder]) {
     if (name !== null) {
-      if (!kept.some((entry) => entry.name === name)) continue;
+      if (kept.length === 1 || !kept.some((entry) => entry.name === name)) continue;
       kept = kept.filter((entry) => entry.name !== name);
     }
     const { widths, fits } = columnWidths(kept, tableWidth, room);
-    if (fits || name === DROP_ORDER[DROP_ORDER.length - 1]) return { columns: kept, widths };
+    if (fits || kept.length === 1) return { columns: kept, widths };
   }
   return { columns: kept, widths: columnWidths(kept, tableWidth, room).widths };
 }
@@ -316,13 +320,14 @@ export function drawTable(frame, area) {
   // An empty worktree table draws no header, so widths do not jump when rows arrive.
   if (area.w <= 0 || area.h <= 0 || (worktrees && rows.length === 0)) return { selectedY: null };
 
-  const resolved = worktrees
-    ? resolveColumns(WORKTREE_COLUMNS, state.config?.worktree_columns, DEFAULT_WORKTREE_COLUMNS, rows)
-    : resolveColumns(AGENT_COLUMNS, state.config?.agent_columns, DEFAULT_AGENT_COLUMNS, rows);
+  const enabled = tableColumns(state).filter(entry => entry.visible);
+  const populated = enabled.filter(({ explicit, column }) => explicit || !column.when || column.when(rows));
+  const resolved = populated.length ? populated : enabled;
   const suffixes = worktrees ? [] : paneSuffixes(rows);
-  const laid = resolved.map(({ name, column }) => ({
+  const laid = resolved.map(({ name, column, explicit }) => ({
     name,
     column,
+    explicit,
     cells: rows.map((row, index) => column.cell(row, frame, { index, suffix: suffixes[index] ?? "", tableWidth: area.w })),
   }));
 

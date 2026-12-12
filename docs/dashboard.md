@@ -20,6 +20,14 @@ On the local machine, Lane starts with the current repository and the worktrees 
 
 Two clones of the same project can both be on the same branch. Select a primary checkout to see its path in the details panel.
 
+## Customize the table
+
+Press `C` or click **Columns** on either tab. Move with the arrow keys or `j` and `k`. Press `Space` or click a column to toggle it. Use `K` to move the selected column up and `J` to move it down. Use `r` inside the picker to restore the configured layout. Press `Enter` to save or `Esc` to cancel.
+
+Each tab remembers its own selection and order. When space is tight, Lane keeps the first columns you chose and hides columns from the right. The picker keeps at least one column selected.
+
+On **Worktrees**, press `f` or click the view name to cycle through **Both**, **Primary only**, and **Linked only**. This setting works alongside project and text filters and survives a restart. It uses Git's primary checkout flag, so a linked worktree on `main` still counts as linked.
+
 ## Find a lane
 
 Use `j` and `k` or the arrow keys to move. Press `/` and type part of a name. Press `Enter` to accept the filter or `Esc` to clear it. Press `s` to change the sort order. Use `T` to cycle through color themes.

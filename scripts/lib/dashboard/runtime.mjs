@@ -71,13 +71,13 @@ const MAX_QUEUE = 256;
 const MAX_REMEMBERED = 64;
 const BUSY = "Working… Ctrl+c quits";
 
-const DIALOG_KINDS = ["help", "warnings", "palette", "menu", "kill", "close", "remove", "sweep", "add", "base", "project"];
+const DIALOG_KINDS = ["help", "warnings", "columns", "palette", "menu", "kill", "close", "remove", "sweep", "add", "base", "project"];
 const NEEDS_ROW = new Set(["jump", "peek", "input", "commit", "merge", "send", "openPr", "checks", "guide", "diff"]);
 /**
  * The key a click on a dialog item stands for. A kind left out only moves the selection,
  * so a click can never confirm a dialog that creates or removes something.
  */
-const ITEM_CLICK_KEYS = { menu: "Enter", palette: "Enter", project: "Enter", base: "Enter", sweep: " " };
+const ITEM_CLICK_KEYS = { menu: "Enter", palette: "Enter", project: "Enter", base: "Enter", sweep: " ", columns: " " };
 
 /** @param {string} key @returns {InputEvent} */
 const keyEvent = (key) => ({ type: "key", key, raw: "" });

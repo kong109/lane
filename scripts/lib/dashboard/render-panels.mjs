@@ -54,6 +54,17 @@ export function drawTabs(frame, area) {
 
   /** @type {Span[]} */
   const status = [];
+  if (worktrees) {
+    const view = state.worktreeView === "linked" ? "Linked only" : state.worktreeView === "primary" ? "Primary only" : "Both";
+    const start = x + 3;
+    x = canvas.spans(start, area.y, [["f ", inactive], [view, fg(palette.accent)]], right);
+    if (x > start) frame.hits.push({ x: start, y: area.y, w: x - start, h: 1, action: "key", value: "f" });
+  }
+  if (right - x >= 13 && state.mode === "normal") {
+    const start = x + 3;
+    x = canvas.spans(start, area.y, [["C ", inactive], ["Columns", fg(palette.text)]], right);
+    frame.hits.push({ x: start, y: area.y, w: x - start, h: 1, action: "key", value: "C" });
+  }
   if (state.project) status.push(["project ", fg(palette.dimmed)], [clean(state.project), fg(palette.accent)]);
   if (state.loading) status.push([`${status.length > 0 ? "  " : ""}${frame.spinner}`, fg(palette.dimmed)]);
   const statusWidth = status.reduce((sum, [value]) => sum + textWidth(value), 0);
@@ -229,7 +240,8 @@ function infoLines(frame, row, width) {
 }
 
 /**
- * One line of `git log`: hash, date and subject, separated by tabs.
+ * One line of `git log`: colored output from git, or plain hash, date and
+ * subject separated by tabs.
  *
  * @param {Frame} frame
  * @param {string} line
@@ -237,7 +249,7 @@ function infoLines(frame, row, width) {
  */
 function logLine({ palette }, line) {
   const parts = line.split("\t");
-  if (parts.length < 3) return [[line, fg(palette.text)]];
+  if (line.includes("\x1b") || parts.length < 3) return parseAnsi(line, fg(palette.text))[0];
   return [
     [parts[0], fg(palette.accent)],
     [`  ${parts[1]}`, fg(palette.dimmed)],
