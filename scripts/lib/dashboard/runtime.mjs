@@ -980,6 +980,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
   modules.loadRexArt?.(context.env, state.theme?.endsWith("light")).then(icons => {
     if (closed || !icons.size) return;
     for (const [kind, png] of icons) screen.icons.set(kind, png);
+    state.agentArt = screen.icons;
     requestRender();
   });
   ticker = setInterval(requestRender, t.tick);

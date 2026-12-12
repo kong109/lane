@@ -26,7 +26,7 @@ Press `C` or click **Columns** on either tab. Move with the arrow keys or `j` an
 
 Each tab remembers its own selection and order. When space is tight, Lane keeps the first columns you chose and hides columns from the right. The picker keeps at least one column selected.
 
-On **Agents**, the **Agent** column identifies the CLI. Rex can display its sidebar artwork beside the short labels. The labels include `CC` for Claude, `CX` for Codex, `OC` for OpenCode, `GK` for Grok, `MU` for Muse, `⋂` for agy, `π` for pi and `⌥` for omp. If you saved a layout before these columns were added, use `C` to enable them.
+On **Agents**, the **Agent** column shows one icon per CLI. Look for an orange Claude starburst, a multicolor Antigravity arch or a blue infinity loop for Muse. Press `C` to show the column or move it in a saved layout.
 
 | Multiplexer | Session | Tab |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ On **Agents**, the **Agent** column identifies the CLI. Rex can display its side
 | Herdr | Workspace label | Tab label |
 | TUIOS | Session name | Named workspace or custom window name |
 
-On macOS, Lane reads glyphs from the local Rex.app when running in Rex. On other hosts, you can supply `~/.config/lane/rex-icons.json` with `dark` and `light` objects keyed by agent kind. Each value is a base64 PNG of at most 4,000 characters. Lane uses text labels when images are unavailable.
+On macOS, Lane reads glyphs from the local Rex.app when running in Rex. On other hosts, you can supply `~/.config/lane/rex-icons.json` with `dark` and `light` objects keyed by agent kind. Each value is a base64 PNG of at most 4,000 characters. Lane draws the Muse loop separately. When artwork is unavailable, Lane shows a colored symbol. The Graphite Code themes and `NO_COLOR` use monochrome symbols.
 
 A dash means the name is unavailable. The numbered suffix on a worktree distinguishes multiple agents in the same checkout.
 
