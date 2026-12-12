@@ -169,7 +169,11 @@ const DEFAULT_TIMINGS = Object.freeze({
   shellSettleMs: 200,
   clockProbeTimeoutMs: 2_000,
   watchLivenessPollMs: 2_000,
+  labelCacheMs: 5_000,
 });
+
+// TUIOS calls an unnamed session "session-" plus the start of its ID.
+const GENERATED_SESSION_NAME = /^session-[0-9a-f]{8}$/;
 
 const CONNECTION_RPC_CODES = new Set([
   "unknown_host",
@@ -2233,16 +2237,56 @@ export function createDriver(deps = {}) {
     };
   }
 
+  /** @type {Map<string, { at: number, read: Promise<Array<Record<string, any>>> }>} */
+  const workspaceReads = new Map();
+
+  /**
+   * One `list-workspaces` per session for a whole refresh, which reads status one pane at a time.
+   *
+   * @param {string | null} host
+   * @param {string} session
+   */
+  function sessionWorkspaces(host, session) {
+    const key = JSON.stringify([host, session]);
+    const at = now().getTime();
+    let cached = workspaceReads.get(key);
+    if (!cached || at - cached.at >= timings.labelCacheMs) {
+      const read = transport
+        .call(host, "list-workspaces", { session }, { timeoutMs: timings.commandTimeoutMs })
+        .then(extractWorkspaces, () => []);
+      cached = { at, read };
+      workspaceReads.set(key, cached);
+    }
+    return cached.read;
+  }
+
+  /**
+   * @param {string | null} host
+   * @param {string} session
+   * @param {Record<string, any>} win
+   * @returns {Promise<{ sessionName?: string, tabName?: string }>}
+   */
+  async function windowNames(host, session, win) {
+    const workspaces = await sessionWorkspaces(host, session);
+    // Not `title` or `display_name`: TUIOS fills those with "Terminal <window id>".
+    const tabName = workspaces.find((w) => w?.workspace === win?.workspace)?.name || win?.custom_name;
+    return {
+      ...(GENERATED_SESSION_NAME.test(session) ? {} : { sessionName: session }),
+      ...(typeof tabName === "string" && tabName ? { tabName } : {}),
+    };
+  }
+
   /**
    * @param {TuiosRef} ref
-   * @param {{ signal?: AbortSignal }} [opts]
+   * @param {{ signal?: AbortSignal, names?: boolean }} [opts]
    * @returns {Promise<AgentObservation | null>}
    */
   async function readStatus(ref, opts = {}) {
     if (!ref.windowId) return null;
     const callOpts = { timeoutMs: timings.commandTimeoutMs, signal: opts.signal };
 
-    let tuple = await fetchStatusTuple(ref.host, ref.session, ref.windowId, callOpts);
+    let session = ref.session;
+    let tuple = await fetchStatusTuple(ref.host, session, ref.windowId, callOpts);
     if (tuple === null) {
       let live;
       try {
@@ -2252,7 +2296,8 @@ export function createDriver(deps = {}) {
         throw wrapTransportError(err, "tuios status failed");
       }
       if (!live || live.session === ref.session) return null;
-      tuple = await fetchStatusTuple(ref.host, live.session, ref.windowId, callOpts);
+      session = live.session;
+      tuple = await fetchStatusTuple(ref.host, session, ref.windowId, callOpts);
       if (tuple === null) return null;
     }
 
@@ -2288,7 +2333,9 @@ export function createDriver(deps = {}) {
       hostNowMs = probed ?? now().getTime();
     }
 
-    return buildObservation({ stateRes, win, detect, hostNowMs });
+    const seen = buildObservation({ stateRes, win, detect, hostNowMs });
+    if (!opts.names || !seen) return seen;
+    return { ...seen, ...(await windowNames(ref.host, session, win)) };
   }
 
   /**
@@ -3377,7 +3424,7 @@ export function createDriver(deps = {}) {
     },
 
     async status(session) {
-      return readStatus(decodeRef(session));
+      return readStatus(decodeRef(session), { names: true });
     },
 
     async watch(session, onChange, signal) {

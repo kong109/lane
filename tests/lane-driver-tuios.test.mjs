@@ -1824,6 +1824,7 @@ describe("tuios driver fake-transport unit tests (all 19 methods, local & remote
       now: "2025-10-09T08:53:22.000Z",
       title: "Agent Pane",
       app: "claude",
+      sessionName: "main",
     });
 
     statePayload = {
@@ -2768,6 +2769,65 @@ describe("tuios driver fake-transport unit tests (all 19 methods, local & remote
     expect(res.stderr).toBe("");
     expect(res.status).toBe(0);
     expect(res.stdout.trim()).toBe("REJECTED=true TIMEOUTS=0 POST=0");
+  });
+});
+
+describe("tuios driver session and tab names", () => {
+  test("names several agents from session, named workspace or window name, and leaves unnamed ones out", async () => {
+    let clockMs = 1_760_000_000_000;
+    let workspacesFail = false;
+    let reviewName = "review";
+    const generated = "session-0a1b2c3d";
+    const windows = {
+      named: { session: "main", workspace: 2, custom_name: "ignored-behind-workspace" },
+      sibling: { session: "main", workspace: 2 },
+      windowOnly: { session: "main", workspace: 1, custom_name: "worker" },
+      unnamed: { session: "main", workspace: 3, title: "Terminal 5c705ceb", display_name: "Terminal 5c705ceb" },
+      generated: { session: generated, workspace: 1 },
+      moved: { session: "other", workspace: 4 },
+    };
+    const { transport, calls } = createFakeTransport({
+      call(h, verb, params) {
+        if (verb === "list-workspaces") {
+          if (workspacesFail) throw rpcError("unknown_verb", "list-workspaces");
+          const names = params.session === "main" ? { 2: reviewName } : params.session === "other" ? { 4: "moved-tab" } : {};
+          return { workspaces: [1, 2, 3, 4].map((n) => ({ workspace: n, name: names[n] ?? "" })) };
+        }
+        if (verb === "list-sessions") return { sessions: [{ name: "main" }, { name: "other" }] };
+        if (verb === "list-windows") {
+          const own = Object.entries(windows).filter(([, w]) => w.session === params.session);
+          return { windows: own.map(([window_id, w]) => ({ window_id, ...w })) };
+        }
+        const win = windows[params.window];
+        if (win.session !== params.session) throw rpcError("window_not_found", "gone");
+        if (verb === "get-agent-state") return { state: "working", agent_state_at: 1e18, evidence_age_ms: 0 };
+        if (verb === "get-window") return { window_id: params.window, ...win };
+        return { process: { comm: "claude" } };
+      },
+    });
+    const driver = createDriver({ transport, env: {}, now: () => new Date(clockMs) });
+    const namesOf = async (windowId, session = windows[windowId].session) => {
+      const seen = await driver.status(encodeRef({ v: 1, kind: "window", host: null, session, windowId, workspace: 1 }));
+      return { sessionName: seen?.sessionName, tabName: seen?.tabName };
+    };
+    const listed = () => calls.filter((c) => c.verb === "list-workspaces").map((c) => c.params.session);
+
+    expect(await namesOf("named")).toEqual({ sessionName: "main", tabName: "review" });
+    expect(await namesOf("sibling")).toEqual({ sessionName: "main", tabName: "review" });
+    expect(await namesOf("windowOnly")).toEqual({ sessionName: "main", tabName: "worker" });
+    expect(await namesOf("unnamed")).toEqual({ sessionName: "main", tabName: undefined });
+    expect(await namesOf("generated")).toEqual({ sessionName: undefined, tabName: undefined });
+    expect(await namesOf("moved", "main")).toEqual({ sessionName: "other", tabName: "moved-tab" });
+    expect(listed()).toEqual(["main", generated, "other"]);
+
+    reviewName = "renamed";
+    clockMs += 5_000;
+    expect(await namesOf("named")).toEqual({ sessionName: "main", tabName: "renamed" });
+
+    workspacesFail = true;
+    clockMs += 5_000;
+    expect(await namesOf("named")).toEqual({ sessionName: "main", tabName: "ignored-behind-workspace" });
+    expect(await namesOf("sibling")).toEqual({ sessionName: "main", tabName: undefined });
   });
 });
 

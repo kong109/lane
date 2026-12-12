@@ -182,6 +182,8 @@
  * @property {string} now
  * @property {string} [title]
  * @property {string} [app]
+ * @property {string} [sessionName] Herdr workspace or TUIOS session label, absent when unnamed
+ * @property {string} [tabName] Herdr tab, or TUIOS named workspace or window, absent when unnamed
  */
 
 /**

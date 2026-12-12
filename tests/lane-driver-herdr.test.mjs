@@ -2526,6 +2526,64 @@ describe("Herdr driver remote exec & remote put via reusable helper pane", () =>
 });
 
 describe("Herdr driver status & watch behavior", () => {
+  test("status names several agents from their workspace and tab, leaving unnamed ones out, with one snapshot", async () => {
+    let clockMs = Date.parse("2026-12-09T01:00:00.000Z");
+    let snapshotReply = null;
+    let reviewLabel = "review";
+    const snapshot = () => ({
+      workspaces: [{ workspace_id: "ws-1", label: "api" }, { workspace_id: "ws-2", label: "" }],
+      tabs: [
+        { tab_id: "tab-1", workspace_id: "ws-1", label: "1" },
+        { tab_id: "tab-2", workspace_id: "ws-1", label: reviewLabel },
+        { tab_id: "tab-3", workspace_id: "ws-2", label: "1" },
+        { tab_id: "tab-4", workspace_id: "ws-2", label: "1" },
+      ],
+      panes: [
+        { pane_id: "unnamed-tab", workspace_id: "ws-1", tab_id: "tab-1" },
+        { pane_id: "named", workspace_id: "ws-1", tab_id: "tab-2" },
+        { pane_id: "moved", workspace_id: "ws-1", tab_id: "tab-2" },
+        { pane_id: "unnamed-both", workspace_id: "ws-2", tab_id: "tab-3" },
+        { pane_id: "number-named", workspace_id: "ws-2", tab_id: "tab-4" },
+      ],
+    });
+    const { transport, calls } = createFakeTransport((args) => {
+      const sub = stripPrefix(args);
+      const reply = (result) => ({ stdout: JSON.stringify({ result }) });
+      if (sub[0] === "api") return snapshotReply ?? reply({ snapshot: snapshot() });
+      if (sub[0] === "pane" && sub[1] === "get") return reply({ pane: { terminal_title: "Title" } });
+      if (sub[0] === "pane") return reply({ process_info: { foreground_processes: [{ name: "claude" }] } });
+      return reply({ agent: { agent_status: "working", state_change_seq: 1 } });
+    });
+    const driver = createDriver({ transport, env: {}, now: () => new Date(clockMs) });
+    const statusOf = (paneId) =>
+      driver.status(encodeRef({ v: 1, kind: "window", host: null, workspaceId: "ws-1", tabId: "tab-1", paneId }));
+    const namesOf = async (paneId) => {
+      const seen = await statusOf(paneId);
+      return { sessionName: seen?.sessionName, tabName: seen?.tabName };
+    };
+    const snapshots = () => calls.filter((c) => stripPrefix(c.args)[0] === "api").length;
+
+    expect(await namesOf("unnamed-tab")).toEqual({ sessionName: "api", tabName: undefined });
+    expect(await namesOf("named")).toEqual({ sessionName: "api", tabName: "review" });
+    expect(await namesOf("moved")).toEqual({ sessionName: "api", tabName: "review" });
+    expect(await namesOf("unnamed-both")).toEqual({ sessionName: undefined, tabName: undefined });
+    expect(await namesOf("number-named")).toEqual({ sessionName: undefined, tabName: "1" });
+    expect(snapshots()).toBe(1);
+
+    reviewLabel = "renamed";
+    clockMs += 5_000;
+    expect(await namesOf("named")).toEqual({ sessionName: "api", tabName: "renamed" });
+
+    for (const broken of [{ code: 1, stderr: "server down" }, { stdout: "not json" }]) {
+      snapshotReply = broken;
+      clockMs += 5_000;
+      const seen = await statusOf("named");
+      expect(seen).toMatchObject({ state: "working", title: "Title", app: "claude" });
+      expect(seen).not.toHaveProperty("sessionName");
+      expect(seen).not.toHaveProperty("tabName");
+    }
+  });
+
   test("status handles gone, shell foreground, unreported non-shell, stable changedAt, advancing activeAt, and unreachable host", async () => {
     let clockMs = Date.parse("2026-12-09T01:00:00.500Z");
     let paneState = "gone";
