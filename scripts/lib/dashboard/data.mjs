@@ -277,9 +277,26 @@ function holderIndex(rows, cwd) {
 
 /**
  * @typedef {typeof import("./data-rex.mjs")} Rex
- * @typedef {import("./data-rex.mjs").RexAgent} RexAgent
  * @typedef {import("./data-rex.mjs").RexBlock} RexBlock
- * @typedef {{ now: Date, rex: Rex, current: (mux: string, session: string) => boolean }} Sight
+ * @typedef {typeof import("./data-tmux.mjs")} Tmux
+ * @typedef {{ module: Tmux, listing: import("./data-tmux.mjs").TmuxListing }} TmuxScope
+ * @typedef {{
+ *   now: Date,
+ *   rex: Rex,
+ *   current: (mux: string, session: string) => boolean,
+ *   order: (mux: string, session: string) => number | undefined,
+ * }} Sight `order` places a session among the windows of its multiplexer
+ * @typedef {{
+ *   mux: string,
+ *   key: string,
+ *   session: string,
+ *   seen: AgentObservation,
+ *   cwd: string | null,
+ *   kind: string | null,
+ *   order: number,
+ *   covered: (ref: string) => boolean,
+ * }} Found an agent no lane's own pane accounts for; `session` names its pane alone, and `covered` tells
+ *   whether a lane's reference takes that pane in
  */
 
 /**
@@ -301,7 +318,7 @@ function agentRow(owner, { id, lane, mux, session, seen, open, launch, order, ki
 /**
  * @param {string} host
  * @param {Fact[]} facts
- * @param {RexAgent[]} found agents Rex reports that no lane's own pane accounts for
+ * @param {Found[]} found
  * @param {RexBlock[]} blocks
  * @param {Sight} sight
  * @returns {{ worktrees: Row[], agents: Row[] }}
@@ -329,18 +346,17 @@ function buildRows(host, facts, found, blocks, sight) {
       agents.push(agentRow(worktree, {
         id: `a:${host}:${block ?? session}`, lane, mux: lane.mux, session, seen, open,
         launch: session === lane.session ? lane.launch : null,
-        order: orders.get(block) ?? Number.MAX_SAFE_INTEGER, kind: kindOf(lane, seen),
+        order: orders.get(block) ?? sight.order(lane.mux, session) ?? Number.MAX_SAFE_INTEGER, kind: kindOf(lane, seen),
       }, sight));
     }
     const first = agents.find(agent => agent.lane === lane && agent.session === worktree.session);
     return lane && first ? { ...worktree, title: first.title, elapsed: first.elapsed } : worktree;
   });
 
-  const targets = worktrees.filter(row => row.lane?.mux === "rex").map(row => ({
-    row, refs: [row.lane.session, ...(row.lane.extraWindows ?? [])].map(ref => sight.rex.rexTarget(ref)).filter(Boolean),
-  }));
   for (const agent of found) {
-    const lane = targets.find(({ refs }) => refs.some(ref => sight.rex.covers(ref, agent)))?.row.lane ?? null;
+    const lane = worktrees.find(row => row.lane?.mux === agent.mux &&
+      [row.lane.session, ...(row.lane.extraWindows ?? [])].some(ref => typeof ref === "string" && agent.covered(ref))
+    )?.lane ?? null;
     const index = lane ? worktrees.findIndex(row => row.lane === lane) : holderIndex(worktrees, agent.cwd);
     /** @type {Row} */
     const owner = worktrees[index] ?? {
@@ -350,7 +366,7 @@ function buildRows(host, facts, found, blocks, sight) {
       cwd: null, base: null, git: null, pr: null,
     };
     const row = agentRow(owner, {
-      id: `a:${host}:${agent.blockId}`, lane, mux: "rex", session: agent.session, seen: agent.seen, open: true,
+      id: `a:${host}:${agent.key}`, lane, mux: agent.mux, session: agent.session, seen: agent.seen, open: true,
       launch: null, order: agent.order, kind: agent.kind,
     }, sight);
     agents.push(row);
@@ -417,16 +433,40 @@ function assemble(plan, memory, warnings, unreachable) {
 }
 
 /**
+ * Read this machine's tmux panes when tmux is in use: when asked for by name, or when this process runs in it.
+ *
+ * @param {Context} context
+ * @param {string | undefined} mux
+ * @param {Warn} warn
+ * @returns {Promise<TmuxScope | null>}
+ */
+async function tmuxScope(context, mux, warn) {
+  if (mux === undefined ? !context.env?.TMUX?.trim() : mux !== "tmux") return null;
+  const module = await import("./data-tmux.mjs");
+  try {
+    return { module, listing: await module.listPanes(module.tmuxCall(context)) };
+  } catch (err) {
+    warn(`local: cannot list tmux panes (${err.message})`);
+    return null;
+  }
+}
+
+/**
  * Tell which sessions belong to the multiplexer session this process runs in.
  *
  * @param {Context} context
  * @param {Rex} rex
+ * @param {TmuxScope | null} tmux
  * @returns {Promise<Sight["current"]>}
  */
-async function currentScope(context, rex) {
+async function currentScope(context, rex, tmux) {
   const rexSession = await rex.currentRexSession(context);
   const workspace = context.env?.HERDR_WORKSPACE_ID?.trim();
   const herdr = workspace ? await import("../drivers/herdr.mjs") : null;
+  const tuiosSession = context.env?.TUIOS_SESSION?.trim();
+  const tuios = tuiosSession ? await import("../drivers/tuios.mjs") : null;
+  const ownPane = context.env?.TMUX_PANE?.trim();
+  const tmuxSessions = tmux?.listing.panes.find(pane => pane.paneId === ownPane)?.sessionIds ?? [];
   return (mux, session) => {
     try {
       if (mux === "rex" && rexSession) {
@@ -436,6 +476,13 @@ async function currentScope(context, rex) {
       if (mux === "herdr" && herdr) {
         const ref = herdr.decodeRef(session);
         return ref.host === null && ref.workspaceId === workspace;
+      }
+      if (mux === "tmux" && tmuxSessions.length) {
+        return tmux.module.panesOf(tmux.listing, session).some(pane => pane.sessionIds.some(id => tmuxSessions.includes(id)));
+      }
+      if (mux === "tuios" && tuios) {
+        const ref = tuios.decodeRef(session);
+        return ref.host === null && ref.session === tuiosSession;
       }
     } catch {}
     return false;
@@ -472,9 +519,18 @@ export async function refreshWith(context, mux, onSnapshot, baseByProject, { enr
     const line = plain(text);
     if (!warnings.includes(line)) warnings.push(line);
   };
-  const [plan, rex] = await Promise.all([prepare(context, warn), import("./data-rex.mjs")]);
+  const [plan, rex, tmux] = await Promise.all([
+    prepare(context, warn), import("./data-rex.mjs"), tmuxScope(context, mux, warn),
+  ]);
   /** @type {Sight} */
-  const sight = { now: context.now(), rex, current: await currentScope(context, rex) };
+  const sight = {
+    now: context.now(), rex, current: await currentScope(context, rex, tmux),
+    order(kind, session) {
+      if (kind !== "tmux" || !tmux) return undefined;
+      const panes = tmux.module.panesOf(tmux.listing, session);
+      return (panes.find(pane => pane.paneId === tmux.module.tmuxTarget(session)?.paneId) ?? panes[0])?.order;
+    },
+  };
   const before = memories.get(context);
   /** @type {Memory} */
   const memory = {
@@ -520,28 +576,49 @@ export async function refreshWith(context, mux, onSnapshot, baseByProject, { enr
     }
 
     const blocks = (await locating) ?? [];
-    /** @type {RexAgent[]} */
-    let found = [];
+    const read = (facts ?? []).flatMap(fact => fact.sessions).map(s => s.session);
+    /** @type {Found[]} */
+    const found = [];
     if (blocks.length) {
-      const read = new Set((facts ?? []).flatMap(fact => fact.sessions).map(s => rex.rexTarget(s.session)?.blockId));
-      const unread = blocks.filter(block => !read.has(block.blockId));
-      found = await bounded(rex.probeAgents(call, rexHost, unread, sight.now.getTime()), SCAN_TIMEOUT_MS).catch(err => {
+      const blockIds = new Set(read.map(session => rex.rexTarget(session)?.blockId));
+      const unread = blocks.filter(block => !blockIds.has(block.blockId));
+      const agents = await bounded(rex.probeAgents(call, rexHost, unread, sight.now.getTime()), SCAN_TIMEOUT_MS).catch(err => {
         warn(`${host}: cannot read Rex agents (${err.message})`);
         return [];
       });
-      const cwds = [...new Set(found.map(agent => agent.cwd).filter(Boolean))];
-      const stray = cwds.filter(cwd => !known.includes(cwd) && !facts?.some(fact => holds(fact.row.path, cwd)));
-      if (facts && stray.length) {
-        const more = await scan(host, { maybe: stray, only: true }).catch(() => []);
-        const paths = new Set(facts.map(fact => fact.row.path));
-        facts = [...facts, ...more.filter(fact => !paths.has(fact.row.path))].sort(byProjectThenPath);
-      }
-      memory.cwds.set(host, cwds);
-    } else if (!rexError) {
-      memory.cwds.delete(host);
-    } else if (facts && (host !== "local" || mux === "rex" || context.env?.REX_BLOCK)) {
+      found.push(...agents.map(agent => ({
+        ...agent, mux: "rex", key: agent.blockId,
+        covered: ref => {
+          const target = rex.rexTarget(ref);
+          return target !== null && rex.covers(target, agent);
+        },
+      })));
+    } else if (rexError && facts && (host !== "local" || mux === "rex" || context.env?.REX_BLOCK)) {
       warn(`${host}: cannot list Rex agents (${rexError.message})`);
     }
+    if (tmux && host === "local") {
+      const { module, listing } = tmux;
+      const paneIds = new Set(read.flatMap(session => module.panesOf(listing, session).length ? [module.tmuxTarget(session).paneId] : []));
+      const agents = await bounded(module.findAgents(context, listing, paneIds, sight.now), SCAN_TIMEOUT_MS).catch(err => {
+        warn(`${host}: cannot read tmux agents (${err.message})`);
+        return [];
+      });
+      found.push(...agents.map(agent => ({
+        ...agent, mux: "tmux", key: `tmux:${agent.paneId}`,
+        covered: ref => module.covers(module.tmuxTarget(ref), agent, listing.epoch),
+      })));
+    }
+    const cwds = [...new Set(found.map(agent => agent.cwd).filter(Boolean))];
+    const stray = cwds.filter(cwd => !known.includes(cwd) && !facts?.some(fact => holds(fact.row.path, cwd)));
+    if (facts && stray.length) {
+      const more = await scan(host, { maybe: stray, only: true }).catch(() => []);
+      const paths = new Set(facts.map(fact => fact.row.path));
+      facts = [...facts, ...more.filter(fact => !paths.has(fact.row.path))].sort(byProjectThenPath);
+    }
+    // A Rex server that did not answer keeps the directories its agents were last seen in.
+    if (rexError && !blocks.length) memory.cwds.set(host, [...new Set([...known, ...cwds])]);
+    else if (cwds.length) memory.cwds.set(host, cwds);
+    else memory.cwds.delete(host);
     memory.hosts.set(host, buildRows(host, facts ?? [], found, blocks, sight));
     const shown = emit();
 
