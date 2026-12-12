@@ -104,16 +104,16 @@ function helper() {
 
   /** What the user typed, from a Claude user record that may wrap a command or carry harness notes. */
   function typed(/** @type {string} */ raw) {
-    const text = raw.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").trim();
-    const command = /<command-name>([^<]*)<\/command-name>/.exec(text);
+    const text = raw.replace(/<(system-reminder|ide_opened_file|ide_selection)>[\s\S]*?<\/\1>/g, "").trim();
+    const injected = /^(?:<(?:local-command-[a-z]+|bash-std[a-z]+|bash-exit-code|task-notification|teammate-message|agent-message|cross-session-message|system-note|tick|wake|relay)(?=[\s>])|\[Request interrupted)/;
+    if (injected.test(text)) return "";
+    const command = /^<command-(?:name|message|args)>/.test(text) && /<command-name>([^<]*)<\/command-name>/.exec(text);
     if (command) {
       const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text);
       return `${command[1].trim()} ${args ? args[1].trim() : ""}`.trim();
     }
     const shell = /^<bash-input>([\s\S]*?)<\/bash-input>/.exec(text);
-    if (shell) return `! ${shell[1]}`;
-    const injected = /^(?:<(?:local-command-[a-z]+|bash-std[a-z]+|task-notification)\b|\[Request interrupted)/;
-    return injected.test(text) ? "" : text;
+    return shell ? `! ${shell[1]}` : text;
   }
 
   /** @param {unknown} content */
@@ -124,13 +124,23 @@ function helper() {
       .map(block => typed(block.text)).filter(Boolean).join("\n");
   }
 
+  /** Whether Claude Code's marks leave a prompt to a person. Older records carry none. */
+  function fromPerson(/** @type {any} */ { origin, promptSource }) {
+    if (promptSource === "system") return false;
+    // `sdk` alone is a program driving Claude. A person's own remote prompt also says `human`.
+    return origin?.kind ? origin.kind === "human" : promptSource !== "sdk";
+  }
+
   /** @param {any} record */
   function claudeEvent(record) {
-    const queued = record.type === "attachment" && record.attachment?.type === "queued_command"
-      && (record.attachment.commandMode ?? "prompt") === "prompt";
-    const sent = record.type === "user" && !record.isMeta && !record.isSidechain && !record.isCompactSummary;
+    if (record.isMeta || record.isSidechain) return null;
+    const { attachment } = record;
+    const queued = record.type === "attachment" && attachment?.type === "queued_command"
+      && (attachment.commandMode ?? "prompt") === "prompt" && !attachment.isMeta;
+    const sent = record.type === "user" && !record.isCompactSummary && !record.isVisibleInTranscriptOnly;
     if (!queued && !sent) return null;
-    const text = claudeText(queued ? record.attachment.prompt : record.message?.content);
+    if (!fromPerson(record) || (queued && !fromPerson(attachment))) return null;
+    const text = claudeText(queued ? attachment.prompt : record.message?.content);
     return { text, timestamp: time(record.timestamp) };
   }
 
@@ -204,10 +214,12 @@ function helper() {
     return open;
   }
 
-  function isSubagent(/** @type {string} */ file) {
+  /** Whether a rollout says a person talks to its thread: not a subagent's, not Codex's own. */
+  function isUsersThread(/** @type {string} */ file) {
     try {
-      const meta = JSON.parse(slice(file, 0, META_BYTES).split("\n", 1)[0]).payload;
-      return meta?.thread_source === "subagent" || Boolean(meta?.source?.subagent);
+      const { type, payload } = JSON.parse(slice(file, 0, META_BYTES).split("\n", 1)[0]);
+      return type === "session_meta" && (payload.thread_source ?? "user") === "user"
+        && !payload.source?.subagent && !payload.source?.internal;
     } catch {
       return false;
     }
@@ -236,7 +248,7 @@ function helper() {
         return rolloutsOf(home, id);
       });
     }
-    const roots = rollouts.filter(file => !isSubagent(file));
+    const roots = rollouts.filter(isUsersThread);
     if (roots.length === 1) {
       const [, home, id] = /** @type {RegExpExecArray} */ (ROLLOUT.exec(roots[0]));
       return { home, id, file: roots[0] };
