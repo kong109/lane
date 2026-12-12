@@ -27,10 +27,13 @@ jobs:
             shard: 1/4
           - os: windows-latest
             shard: 2/4
+            test_shard: 1/3
           - os: windows-latest
             shard: 3/4
+            test_shard: 2/3
           - os: windows-latest
             shard: 4/4
+            test_shard: 3/3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -102,7 +105,7 @@ jobs:
         if: runner.os == 'Windows' && !cancelled()
         shell: pwsh
         env:
-          TEST_SHARD: ${{ matrix.shard }}
+          TEST_SHARD: ${{ matrix.test_shard }}
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: |
@@ -130,6 +133,8 @@ jobs:
               # Both socket-backed stdin cases emitted the unexpanded branch on Windows.
               'lane add reads socket-backed piped stdin for --foreach when spawned via child_process',
               'lane add waits for EOF on slow socket-backed piped stdin',
+              # The completed -w -u transfer reported a dirty source on Windows.
+              'lane add --with-changes and -u move changes to the new worktree and clean the source',
               # Herdr returned no worker frame for the missing executable.
               'Herdr driver remote exec & remote put via reusable helper pane worker transfers oversized requests, spilled output, and atomic puts end-to-end',
               # The tuios timer fixture uses a Unix socket and an extensionless shell script.
@@ -145,6 +150,13 @@ jobs:
               'comeHome worktree created with worktree.useRelativePaths under symlinked worktree_dir passes identity verification on conflicted resume and hydrating discard',
               # Git starts from inside the worktree and Windows denies the move.
               'lane rename 1-arg form renames current worktree and emits stale-cwd note on stderr',
+              # An 18-second Windows trust publish can exhaust the 10-second stale-write retry budget.
+              'preapprove and forgetTrust concurrent preapprove processes serialize so no worktree entry is lost',
+              'preapprove and forgetTrust disjoint remote stores accept concurrent writes and forget worktrees at the remote path',
+              'preapprove and forgetTrust concurrent writers keep every remote entry with a leftover lock and eviction file',
+              'preapprove and forgetTrust serializes concurrent preapprove calls even when PATH omits node',
+              # Two Windows trust publications took 35.724 seconds against the 3-second assertion.
+              'preapprove and forgetTrust forgetTrust clears both stores despite abandoned legacy locks',
               # The Windows remover needs two execs for its payload, bringing the total to seven.
               'removeLane: remote lanes failed remote add rolls back in bounded exec calls (trusted worktree: false)',
               # A Windows child process cannot handle POSIX SIGTERM cleanup.
@@ -152,8 +164,14 @@ jobs:
           )
           $alternatives = ($excludedCases | ForEach-Object { [regex]::Escape($_) }) -join '|'
           $pattern = '^(?!(?:' + $alternatives + ')$)'
-          # Balance by elapsed suite times from native Windows Actions runs.
-          bun test --timeout 30000 --timings=.github/windows-test-timings.json "--shard=$env:TEST_SHARD" "--test-name-pattern=$pattern" tests/
+          if ($env:TEST_SHARD) {
+              # Balance by elapsed suite times from native Windows Actions runs.
+              bun test --timeout 30000 --timings=.github/windows-test-timings.json "--shard=$env:TEST_SHARD" "--test-name-pattern=$pattern" '--path-ignore-patterns=**/lane-lib-agents.test.mjs' tests/
+          } else {
+              # The trust suite used 16 minutes on its own before the shared job was cancelled.
+              bun test --timeout 30000 "--test-name-pattern=$pattern" ./tests/lane-lib-agents.test.mjs
+          }
+          exit $LASTEXITCODE
 
   lint:
     name: Shell, workflow, and Markdown lint

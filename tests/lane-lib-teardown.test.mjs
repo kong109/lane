@@ -58,6 +58,12 @@ const tempDirs = [];
 /** @type {string[]} */
 const chmodRestorePaths = [];
 
+function trustFixtureTimeout(publishes) {
+  // A native Windows publisher took 17.7–18.1s in CI run 48898609502.
+  // Budget 25s per publish and 15s for Git, hooks and deferred teardown setup.
+  return process.platform === "win32" ? publishes * 25_000 + 15_000 : undefined;
+}
+
 async function makeTempDir(prefix = "lane-teardown-test-") {
   const dir = await mkdtemp(join(tmpdir(), prefix));
   tempDirs.push(dir);
@@ -685,6 +691,7 @@ describe("removeLane: local teardown, call order, convergence, and safety", () =
 
     const hookDumpPath = join(base, "hook-dump.json");
     const hookScript = join(base, "dump-hook-env.cjs");
+    const hookRuntime = io.os === "windows" ? `& ${quoteHookArg(process.execPath)}` : "node";
     await writeFile(hookScript, `
 require("node:fs").writeFileSync(process.argv[2], JSON.stringify({
   cwd: process.cwd(),
@@ -703,7 +710,7 @@ require("node:fs").writeFileSync(process.argv[2], JSON.stringify({
         },
       },
       hooks: {
-        pre_remove: [`node ${quoteHookArg(hookScript)} ${quoteHookArg(hookDumpPath)}`],
+        pre_remove: [`${hookRuntime} ${quoteHookArg(hookScript)} ${quoteHookArg(hookDumpPath)}`],
       },
     });
 
@@ -757,7 +764,7 @@ require("node:fs").writeFileSync(process.argv[2], JSON.stringify({
     expect(await localBranchExists(io, repoDir, "feat-full")).toBe(false);
     expect((await worktreeList(io, repoDir)).length).toBe(1);
     expect(await listPointers(ctx)).toEqual([]);
-  });
+  }, trustFixtureTimeout(5));
 
   test("executes teardown in exact order: close -> hook -> forgetTrust -> rename aside -> prune -> branch -D -> removePointer -> delete trash", async () => {
     const base = await makeTempDir();
@@ -858,7 +865,7 @@ require("node:fs").writeFileSync(process.argv[2], JSON.stringify({
       "git.branch.-D",
       "quarantine.delete",
     ]);
-  });
+  }, trustFixtureTimeout(2));
 
   test.each([
     ["windows", "local", "checked", "EBUSY", 2, true],
@@ -1580,7 +1587,7 @@ process.exit(res.status ?? 1);
     expect(await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")).not.toContain(JSON.stringify(wtPath).slice(1, -1));
     expect(existsSync(wtPath)).toBe(false);
     expect(await localBranchExists(io, repoDir, "plain-wt")).toBe(false);
-  });
+  }, trustFixtureTimeout(2));
 
   test("refuses main worktree, symlinks (with or without trailing slash), regular files, and plain directories", async () => {
     const base = await makeTempDir();
@@ -1688,7 +1695,7 @@ process.exit(res.status ?? 1);
     expect(existsSync(failWt)).toBe(false);
     expect(await localBranchExists(io, repoDir, "feat-fail-hook")).toBe(true);
     expect(await listPointers(failCtx)).toEqual([]);
-  });
+  }, trustFixtureTimeout(2));
 
   test("unchecked removal uses branch -d (refusing unmerged) and squashMerged: true uses -D", async () => {
     const base = await makeTempDir();
@@ -2711,7 +2718,7 @@ describe("deferred teardown (caller inside lane window and _teardown command)", 
     expect(await driver2.alive(extraA)).toBe(false);
     expect(existsSync(wt2)).toBe(false);
     expect(await localBranchExists(io, repoDir, "feat-self-extra")).toBe(false);
-  });
+  }, trustFixtureTimeout(2));
 
   test("deferred path aborts without spawning _teardown or closing current window when pre_remove hook fails", async () => {
     const base = await makeTempDir();
@@ -3279,7 +3286,7 @@ describe("round 2 regression coverage", () => {
     expect(await main(fastArgv, ctx)).toBe(0);
     expect(await readFile(museTrustPath, "utf8")).not.toContain(JSON.stringify(wt).slice(1, -1));
     expect(existsSync(wt)).toBe(false);
-  });
+  }, trustFixtureTimeout(2));
 
   test("deferred teardown resolves relative target.worktree paths cleanly", async () => {
     const base = await makeTempDir();
@@ -3449,7 +3456,7 @@ describe("round 2 regression coverage", () => {
     );
     expect(await readFile(agyTrustPath, "utf8")).toContain(JSON.stringify(wt).slice(1, -1));
     expect(existsSync(wt)).toBe(true);
-  });
+  }, trustFixtureTimeout(2));
 
   test("remote keepBranch outside any local git repository throws a clear LaneError", async () => {
     const base = await makeTempDir();
@@ -3797,7 +3804,7 @@ describe("round 3 regression coverage", () => {
     expect(museAfter).not.toContain(canonicalWt);
     expect(agyAfter).not.toContain(logicalWt);
     expect(agyAfter).not.toContain(canonicalWt);
-  });
+  }, trustFixtureTimeout(4));
 
   test("relative target.worktree traversing a symlink via '..' removes the OS-resolved worktree and leaves <cwd>/topic intact", async () => {
     const base = await makeTempDir();
@@ -3955,5 +3962,5 @@ describe("round 3 regression coverage", () => {
     const fastArgv = capturedArgv.map((a) => (a.startsWith("--delay-ms=") ? "--delay-ms=0" : a));
     expect(await main(fastArgv, defCtx)).toBe(0);
     expect(JSON.parse(await readFile(defaultMuseTrust, "utf8")).projects[wtDef]).toBeUndefined();
-  });
+  }, trustFixtureTimeout(4));
 });

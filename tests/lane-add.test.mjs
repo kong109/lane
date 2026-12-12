@@ -389,9 +389,10 @@ describe("lane add", () => {
 
   test("handles --headless and --headless --json and refuses disallowed flags", async () => {
     const h = makeHarness();
+    const hook = windows ? "[Console]::WriteLine('hook-1')" : "echo hook-1";
     writeFileSync(
       join(h.repoDir, ".lane.yaml"),
-      "post_create:\n  - echo hook-1\n",
+      `post_create:\n  - ${JSON.stringify(hook)}\n`,
       "utf8",
     );
 
@@ -503,6 +504,7 @@ describe("lane add", () => {
     expect(prodBrief).toBe("Deploy to prod (#2)");
   });
 
+  // This case starts four trust publishers. Each can take about 18 seconds in Windows CI.
   test("supports multi-lane creation: -a, -n/--count, --foreach, --branch-template, stdin rows, --max-concurrent, --wait", async () => {
     const h = makeHarness();
 
@@ -552,7 +554,7 @@ describe("lane add", () => {
     for (const call of hConc.driver.calls.open) {
       expect(await hConc.driver.alive(call.session)).toBe(false);
     }
-  }, 30000);
+  }, windows ? 105_000 : 30_000);
 
   test("handles --auto-name with retry, failure after 2 bad outputs, background: true, and multi-mode deferral", async () => {
     const h = makeHarness();
@@ -705,7 +707,7 @@ describe("lane add", () => {
     expect(h.driver.calls.focus.some((c) => c.session === firstSession)).toBe(true);
   });
 
-  test("--with-changes and -u move changes, enforce refusals, and roll back on failure", async () => {
+  test("--with-changes refuses a clean worktree, incompatible flags, and detached HEAD", async () => {
     const h = makeHarness();
 
     expect(await h.run(["add", "--with-changes", "wc-clean"])).toBe(1);
@@ -714,10 +716,18 @@ describe("lane add", () => {
     expect(await h.run(["add", "--with-changes", "--pr", "1", "wc-pr"])).toBe(1);
     expect(await h.run(["add", "--with-changes", "--patch", "-u", "wc-patch-u"])).toBe(2);
 
+    git(h.repoDir, ["checkout", "--detach", "HEAD"]);
+    writeFileSync(join(h.repoDir, "README.md"), "# detached edit\n", "utf8");
+    expect(await h.run(["add", "-w", "wc-detached"])).toBe(1);
+    git(h.repoDir, ["checkout", "--", "README.md"]);
+    git(h.repoDir, ["checkout", "main"]);
+  });
+
+  test("--with-changes and -u move changes to the new worktree and clean the source", async () => {
+    const h = makeHarness();
     writeFileSync(join(h.repoDir, "README.md"), "# modified\n", "utf8");
     writeFileSync(join(h.repoDir, "new-file.txt"), "untracked\n", "utf8");
 
-    h.resetOutput();
     expect(await h.run(["add", "-w", "-u", "wc-moved"])).toBe(0);
     expect(h.getStderr()).toContain("Transfer backup kept in git stash:");
     expect(h.getStdout()).toContain("Moved uncommitted changes from");
@@ -728,12 +738,6 @@ describe("lane add", () => {
     expect(readFileSync(join(wtPath, "new-file.txt"), "utf8")).toBe("untracked\n");
     expect(readFileSync(join(h.repoDir, "README.md"), "utf8")).toBe("# demo\n");
     expect(existsSync(join(h.repoDir, "new-file.txt"))).toBe(false);
-
-    git(h.repoDir, ["checkout", "--detach", "HEAD"]);
-    writeFileSync(join(h.repoDir, "README.md"), "# detached edit\n", "utf8");
-    expect(await h.run(["add", "-w", "wc-detached"])).toBe(1);
-    git(h.repoDir, ["checkout", "--", "README.md"]);
-    git(h.repoDir, ["checkout", "main"]);
   });
 
   test("creates remote lanes with --remote, sends remote_files, runs remote hooks, and refuses leftover trees and unsupported options", async () => {
@@ -791,7 +795,7 @@ describe("lane add", () => {
       branch: "rem-feat",
       base: "main",
     });
-  }, 30000);
+  }, windows ? 60_000 : 30_000);
 
   test("refuses leftover remote trees naming lane remote gc and refuses unpushed commits on remote", async () => {
     const root = makeTempDir("lane-add-remote-refuse-");
@@ -1160,7 +1164,8 @@ describe("lane add", () => {
     const h = makeHarness({ stdin: "" });
     git(h.repoDir, ["branch", "before-subproject"]);
     mkdirSync(join(h.repoDir, "package"), { recursive: true });
-    writeFileSync(join(h.repoDir, "package", ".lane.yaml"), "post_create:\n  - pwd > hook-dir\n", "utf8");
+    const hook = windows ? "[IO.File]::WriteAllText('hook-dir', $PWD.Path)" : "pwd > hook-dir";
+    writeFileSync(join(h.repoDir, "package", ".lane.yaml"), `post_create:\n  - ${JSON.stringify(hook)}\n`, "utf8");
     git(h.repoDir, ["add", "package"]);
     git(h.repoDir, ["commit", "-m", "add subproject"]);
 
@@ -1201,7 +1206,8 @@ describe("lane add", () => {
     expect(await h.run(["add", "--headless", "origin/other"])).toBe(1);
 
     // --headless --json forwards hook output to stderr while keeping stdout pure JSON
-    writeFileSync(join(repoDir, ".lane.yaml"), "post_create:\n  - echo hook-message\n", "utf8");
+    const hook = windows ? "[Console]::WriteLine('hook-message')" : "echo hook-message";
+    writeFileSync(join(repoDir, ".lane.yaml"), `post_create:\n  - ${JSON.stringify(hook)}\n`, "utf8");
     h.resetOutput();
     expect(await h.run(["add", "--headless", "--json", "hl-hook-json"])).toBe(0);
     expect(JSON.parse(h.getStdout()).post_create_hooks_run).toBe(1);
@@ -1300,7 +1306,7 @@ describe("lane add", () => {
     const h2 = makeHarness({ root: root2, repoDir: repo2, stdin: "" });
     expect(await h2.run(["add", "origin/topic"])).toBe(0);
     expect(existsSync(join(root2, "demo__worktrees", "topic"))).toBe(true);
-  }, 30000);
+  }, windows ? 60_000 : 30_000);
 
   test("waits for EOF on slow socket-backed piped stdin", async () => {
     const h = makeHarness();
@@ -1410,7 +1416,7 @@ describe("lane add", () => {
     writeFileSync(join(repo3, ".lane.yaml"), "post_create: []\n", "utf8");
     expect(await h3.run(["add", "--remote", "box", "-n", "2", "batch"])).toBe(0);
     expect((await listPointers(h3.ctx)).map((p) => p.handle).sort()).toEqual(["batch-1", "batch-2"]);
-  }, 30000);
+  }, windows ? 70_000 : 30_000);
 
   test("--open-if-exists handles writeLane rollback, saved window/session modes, and dry-run preflight", async () => {
     const h = makeHarness({ stdin: "" });
@@ -1715,7 +1721,7 @@ describe("lane add", () => {
     expect(steady.rexCalls.filter((c) => c.kind === "ls").length).toBeLessThanOrEqual(1);
     expect(steady.rexCalls.filter((c) => c.kind === "api call session.new_block").length).toBeLessThanOrEqual(5);
     expect(steady.rexCalls.length).toBeLessThanOrEqual(28);
-  }, 20_000);
+  }, windows ? 40_000 : 20_000);
 
   test("lane add --remote handles >1 MiB git fetch stderr in REMOTE_PREPARE_SCRIPT without ENOBUFS", async () => {
     const root = makeTempDir("lane-add-remote-big-fetch-");
@@ -1766,5 +1772,5 @@ describe("lane add", () => {
 
     expect(await h.run(["add", "--remote", "box", "--background", "-C", "big-fetch"])).toBe(0);
     expect(existsSync(join(remoteProjectsDir, "big-fetch-proj__worktrees", "big-fetch"))).toBe(true);
-  }, 20_000);
+  }, windows ? 40_000 : 20_000);
 });

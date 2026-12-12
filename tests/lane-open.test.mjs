@@ -28,6 +28,7 @@ import { withNativePublisherProfile } from "./helpers/windows-publisher-fixture.
 
 const FIXED_NOW = new Date("2026-05-01T12:00:00.000Z");
 const windows = process.platform === "win32";
+// A single launch with a publisher took 23–26s in Windows CI run 48898609502.
 const windowsIntegrationTimeout = windows ? 60_000 : undefined;
 
 const GIT_ENV = {
@@ -809,9 +810,13 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
     });
   });
 
+  // The Windows run had already spent 59s when the second open reached the hook failure.
   test("--run-hooks and --force-files are off by default and work when passed (including monorepo relDir)", async () => {
     await withTempDir(async (tmp) => {
-      const hook = `node -e "require('node:fs').writeFileSync('hook-ran.txt', [process.env.LANE_HANDLE, process.env.LANE_WORKTREE_PATH, process.env.LANE_PROJECT_ROOT, process.env.LANE_CONFIG_DIR].join('|'))"`;
+      const hook = windows
+        ? "[IO.File]::WriteAllText([IO.Path]::Combine($PWD.Path, 'hook-ran.txt'), " +
+          "(@($env:LANE_HANDLE, $env:LANE_WORKTREE_PATH, $env:LANE_PROJECT_ROOT, $env:LANE_CONFIG_DIR) -join '|'))"
+        : `node -e "require('node:fs').writeFileSync('hook-ran.txt', [process.env.LANE_HANDLE, process.env.LANE_WORKTREE_PATH, process.env.LANE_PROJECT_ROOT, process.env.LANE_CONFIG_DIR].join('|'))"`;
       const repo = await initRepo(join(tmp, "repo"), {
         ".gitignore": "CLAUDE.local.md\nbackend/.env\nbackend/shared.txt\nbackend/hook-ran.txt\n",
         "backend/.lane.yaml": [
@@ -867,7 +872,7 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
       expect(rootVar).toBe(await realpath(repo));
       expect(cfgVar).toBe(await realpath(join(wt, "backend")));
     });
-  }, windowsIntegrationTimeout);
+  }, windows ? 90_000 : undefined);
 
   test("--config loads alternate config file and --mux selects another driver", async () => {
     await withTempDir(async (tmp) => {
@@ -963,8 +968,9 @@ describe("lane open multi-worktree batch and remote lane behavior", () => {
       expect(allFail.code).toBe(1);
       expect(allFail.stderr).toContain("Error: Failed to open all 2 worktrees");
     });
-  });
+  }, windowsIntegrationTimeout);
 
+  // Flag validation, focus, keep and reopen issued 193 exec calls in the local fixture trace.
   test("handles remote lane focus, background keep, dead reopen, and refuses all 7 unsupported flags", async () => {
     await withTempDir(async (tmp) => {
       const localRepo = await initRepo(join(tmp, "local-repo"));
@@ -1069,7 +1075,7 @@ describe("lane open multi-worktree batch and remote lane behavior", () => {
       expect(updatedRemote.session).toBe(h.driver.calls.open[1].session);
       expect(updatedRemote.epoch).toBe("test-epoch-1");
     });
-  });
+  }, windows ? 90_000 : undefined);
 
   test("--force-files sources from mainRoot + relDir when run from a linked worktree or with external --config", async () => {
     await withTempDir(async (tmp) => {
