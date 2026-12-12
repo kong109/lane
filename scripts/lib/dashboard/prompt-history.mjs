@@ -1,9 +1,11 @@
 /**
- * The user's recent prompts to one live agent, placed in its pane's retained scrollback.
+ * The user's recent prompts to one live agent, placed in its pane's retained scrollback where the
+ * pane still shows them.
  *
  * The pane says where each prompt is. The agent's own conversation record, found through the
- * process in that pane, says when it was sent and what a collapsed paste held. A prompt the record
- * cannot vouch for keeps its on-screen text and has no timestamp.
+ * process in that pane, says when it was sent, what a collapsed paste held and which prompts the
+ * pane no longer shows. A prompt the record cannot vouch for keeps its on-screen text and has no
+ * timestamp; one the pane does not show has no line.
  */
 import { stripVTControlCharacters } from "node:util";
 import { CAPTURE_LINES, cleanCapture } from "./actions.mjs";
@@ -14,7 +16,7 @@ import { PROMPT_HELPER_SCRIPT } from "./prompt-history-helper.mjs";
 /**
  * @typedef {import("../types.mjs").Context} Context
  * @typedef {import("./data.mjs").Row} Row
- * @typedef {{ line: number, text: string, timestamp: number | null }} PromptEntry
+ * @typedef {{ line: number | null, text: string, timestamp: number | null }} PromptEntry
  * @typedef {{ preview: string, entries: PromptEntry[] }} PromptHistory
  * @typedef {{ text: string, timestamp: number | null }} PromptEvent one user prompt as the agent recorded it
  * @typedef {{ text: string, shaded: boolean, lastBrightColumn: number }} ScreenRow
@@ -192,8 +194,10 @@ function matches(shown, { text, key }) {
 }
 
 /**
- * Pair the prompts on screen with the recorded ones, in order, so that a prompt sent twice takes
- * two timestamps. It keeps as many pairs as any ordering allows, preferring recent records.
+ * One list of the prompts on screen and the recorded ones, the two paired in order, so that a
+ * prompt sent twice takes two timestamps. It keeps as many pairs as any ordering allows and gives
+ * them the most recent records, because a pane shows the end of a conversation. Between two pairs,
+ * rows with no record are listed as newer than records with no row.
  *
  * @param {Shown[]} shown top to bottom
  * @param {PromptEvent[]} events oldest first
@@ -204,7 +208,9 @@ function place(shown, events) {
   const recorded = [...events].reverse().map(event => ({ ...event, key: squash(event.text) }));
   const fits = rows.map(row => {
     const key = squash(row.text);
-    return recorded.map(event => matches(key, event));
+    // A prompt recorded word for word is not also taken for a longer one that starts the same.
+    const exact = recorded.some(event => event.key === key);
+    return recorded.map(event => (exact ? event.key === key : matches(key, event)));
   });
   const best = Array.from({ length: rows.length + 1 }, () => new Uint16Array(recorded.length + 1));
   for (let i = rows.length - 1; i >= 0; i -= 1) {
@@ -212,18 +218,31 @@ function place(shown, events) {
       best[i][k] = Math.max(best[i + 1][k], best[i][k + 1], fits[i][k] ? best[i + 1][k + 1] + 1 : 0);
     }
   }
+  const pairs = (/** @type {number} */ i, /** @type {number} */ k) => fits[i][k] && best[i][k] === best[i + 1][k + 1] + 1;
   /** @type {PromptEntry[]} */
   const entries = [];
+  let listed = 0;
+  /** Lists the records before `end` that are not listed yet. None of them has a row. */
+  const listUnplaced = (/** @type {number} */ end) => {
+    for (const { text, timestamp } of recorded.slice(listed, end)) entries.push({ line: null, text, timestamp });
+    listed = end;
+  };
   let k = 0;
   for (let i = 0; i < rows.length; i += 1) {
-    while (k < recorded.length && !(fits[i][k] && best[i][k] === best[i + 1][k + 1] + 1) && best[i][k] === best[i][k + 1]) {
+    // Pass over a record only if leaving this row unpaired would lose a pair. Otherwise a row with
+    // no record would push an older repeat onto the newer record's row.
+    while (k < recorded.length && !pairs(i, k) && best[i][k] !== best[i + 1][k]) k += 1;
+    const { line, text, looksLikeMenuChoice } = rows[i];
+    if (k < recorded.length && pairs(i, k)) {
+      listUnplaced(k);
+      entries.push({ line, text: recorded[k].text, timestamp: recorded[k].timestamp });
       k += 1;
+      listed = k;
+    } else if (!looksLikeMenuChoice) {
+      entries.push({ line, text, timestamp: null });
     }
-    const event = k < recorded.length && fits[i][k] && best[i][k] === best[i + 1][k + 1] + 1 ? recorded[k++] : null;
-    if (!event && rows[i].looksLikeMenuChoice) continue;
-    const { line, text } = rows[i];
-    entries.push({ line, text: event?.text ?? text, timestamp: event?.timestamp ?? null });
   }
+  listUnplaced(recorded.length);
   return entries;
 }
 
@@ -294,10 +313,11 @@ async function recordedPrompts(context, row) {
 }
 
 /**
- * The user's prompts that the row's pane still holds, newest first. `line` counts rows of
- * `preview` from zero. A timestamp is Unix milliseconds, or `null` when no record of this pane's
- * conversation vouches for one. Reading the pane can fail; reading the record only loses
- * timestamps.
+ * The user's prompts to the row's agent, newest first: those the pane still holds and the others
+ * its conversation record has. `line` counts rows of `preview` from zero, or is `null` for a
+ * prompt the pane does not show. A timestamp is Unix milliseconds, or `null` when no record of this
+ * pane's conversation vouches for one. Reading the pane can fail; failing to read the record leaves
+ * the prompts on screen, without timestamps.
  *
  * @param {Context} context
  * @param {Row | null | undefined} row
@@ -305,9 +325,9 @@ async function recordedPrompts(context, row) {
  */
 export async function loadPromptHistory(context, row) {
   const preview = await capturePromptPane(context, row);
-  const shown = shownPrompts(preview, row?.kind);
-  if (!row || shown.length === 0) return { preview, entries: [] };
+  if (!row?.mux || !row.session) return { preview, entries: [] };
   const events = await recordedPrompts(context, row).catch(() => []);
-  const entries = place(shown, events).map(entry => ({ ...entry, text: safeText(entry.text) }));
+  const entries = place(shownPrompts(preview, row.kind), events)
+    .map(entry => ({ ...entry, text: safeText(entry.text) }));
   return { preview, entries };
 }
