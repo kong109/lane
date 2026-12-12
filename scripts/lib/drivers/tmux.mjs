@@ -311,7 +311,10 @@ function extractInteractiveShellBase(startCmd) {
   }
 
   const remaining = tokens.slice(idx);
-  if (remaining.length !== 1) return null;
+  if (!remaining.length) return null;
+  // A login shell or an interactive shell with startup files disabled still has a prompt.
+  // A script path or a command following -c is a program in its own right.
+  if (remaining.slice(1).some(arg => !arg.startsWith("-") || /^-[^-]*c/.test(arg))) return null;
   const base = shellBasename(remaining[0]);
   return KNOWN_SHELLS.has(base) ? base : null;
 }
@@ -1124,11 +1127,9 @@ export function createDriver(options = {}) {
     const paneTitle = titleParts.join("\t");
     if (serverEpoch !== ref.epoch || paneId !== ref.paneId || paneDead === "1") return null;
 
-    const shellBase = extractInteractiveShellBase(startCmd);
-    const cur = stripLeadingDash(currentCmd.trim());
-    const nameMatchesShell =
-      shellBase !== null && cur.length > 0 && (shellBase === "" ? KNOWN_SHELLS.has(cur) : cur === shellBase);
-    if (nameMatchesShell && !(await hasForegroundChildOnPid(panePid))) {
+    // tmux can report the executable behind /bin/sh (bash or dash) after an agent exits.
+    const startedInShell = extractInteractiveShellBase(startCmd) !== null;
+    if (startedInShell && KNOWN_SHELLS.has(shellBasename(currentCmd.trim())) && !(await hasForegroundChildOnPid(panePid))) {
       return null;
     }
 
@@ -1148,6 +1149,12 @@ export function createDriver(options = {}) {
   /** @type {LaneDriver} */
   return {
     id: "tmux",
+
+    async originTab() {
+      if (!env.TMUX_PANE) return null;
+      const res = await runTmux(["display-message", "-p", "-t", env.TMUX_PANE, "#{window_name}"]);
+      return res.code === 0 ? res.stdout.trim() || null : null;
+    },
 
     async available(host) {
       if (host !== null) return false;

@@ -3,7 +3,7 @@ import { isLaneRecord } from "./lanes.mjs";
 
 export const SCAN_TIMEOUT_MS = 20_000;
 
-function scanOnHost({ cwd, projects, roots, forgotten, windows, defaults, overrides }) {
+function scanOnHost({ cwd, isLocal, projects, roots, maybe = [], forgotten, windows, defaults, overrides }) {
   const fs = require("node:fs");
   const path = require("node:path");
   const { spawnSync } = require("node:child_process");
@@ -71,7 +71,7 @@ function scanOnHost({ cwd, projects, roots, forgotten, windows, defaults, overri
     const base = ref.replace(/^(?:refs\/heads\/|(?:refs\/remotes\/)?origin\/)/, "");
     const localTip = tips.get(local + base);
     const remoteTip = tips.get(remote + base);
-    const preferLocal = cwd && !/^(?:refs\/remotes\/)?origin\//.test(mainBranch);
+    const preferLocal = (cwd || isLocal) && !/^(?:refs\/remotes\/)?origin\//.test(mainBranch);
     return { base, target: preferLocal ? localTip ?? remoteTip : remoteTip ?? localTip, times };
   }
 
@@ -127,14 +127,15 @@ function scanOnHost({ cwd, projects, roots, forgotten, windows, defaults, overri
     return { tipTime, merged };
   }
 
-  for (const repo of new Set(cwd ? [cwd, ...roots] : roots)) {
+  const optional = new Set(maybe);
+  for (const repo of new Set([...(cwd ? [cwd] : []), ...roots, ...maybe])) {
     if (!repo || entries.has(key(repo)) || !fs.existsSync(repo)) continue;
     const args = ["worktree", "list", "--porcelain"];
     let list = git(repo, ...args, "-z");
     const legacy = list.status === 129;
     if (legacy) list = git(repo, ...args);
     if (list.status !== 0) {
-      if (repo !== cwd || !list.stderr?.includes("not a git repository")) {
+      if ((repo !== cwd && !optional.has(repo)) || !list.stderr?.includes("not a git repository")) {
         const reason = list.stderr?.includes("dubious ownership") ? " (Git ownership check failed)" : "";
         warnings.push("Cannot list worktrees in " + repo + reason);
       }

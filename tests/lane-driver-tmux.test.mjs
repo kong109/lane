@@ -1386,6 +1386,18 @@ describe("tmux driver: send, keys, capture, status, watch, alive, rename, focus,
     expect(await driver.capture(ref, { lines: 0 })).toBe("");
   });
 
+  test("recognizes an interactive shell after the agent exits, including aliases and login shells", async () => {
+    for (const [shell, start] of [
+      ["bash", "/bin/sh"], ["dash", "/bin/sh"], ["bash", "bash --norc -i"], ["bash", "bash -l"], ["zsh", "/bin/zsh -f"],
+    ]) {
+      const fake = makeFakeRunner(() => ({
+        code: 0, stdout: `${E}\t%5\t0\t99999999\t${shell}\t${start}\t1700000000\t\n`,
+      }));
+      const driver = createDriver({ run: fake.run });
+      expect(await driver.status(`tmux:pane:%5:%5:${E}`)).toBeNull();
+    }
+  });
+
   test("status returns unknown observation with activeAt from window_activity and null when shell is foreground, dead, stale epoch, or gone", async () => {
     const fixedNow = new Date("2026-12-08T12:00:00.000Z");
     const responses = [

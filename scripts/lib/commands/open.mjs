@@ -214,8 +214,7 @@ function resolveMode(request, lane, config) {
  */
 function buildSessionLayout(config, mode, opts) {
   const clearGrouping =
-    opts.remote ||
-    opts.modeOverride !== null ||
+    (opts.modeOverride !== null && !(opts.remote && opts.modeOverride === "window")) ||
     opts.parentSession !== null ||
     opts.storedSessionMode ||
     config.layout.fromWindowsKey;
@@ -224,7 +223,7 @@ function buildSessionLayout(config, mode, opts) {
     ...config.layout,
     mode,
     promptFileOnly: Boolean(opts.promptFileOnly || config.layout.promptFileOnly),
-    sessionGrouping: clearGrouping ? "none" : config.layout.sessionGrouping,
+    sessionGrouping: clearGrouping ? "none" : opts.remote ? config.layout.remoteSessionGrouping : config.layout.sessionGrouping,
   };
 }
 
@@ -765,6 +764,7 @@ async function openOneTarget({ context, rawName, target, request, config, briefT
 
   let epoch = await driver.epoch(muxHost);
   const opened = await startSession(driver, io, {
+    origin: context,
     host: muxHost,
     name: windowNameToOpen,
     cwd: effectiveWorkingDir,

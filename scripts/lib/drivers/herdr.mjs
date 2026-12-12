@@ -1992,9 +1992,9 @@ export function createDriver(deps = {}) {
    * @param {string | null} host
    * @param {Record<string, any>} snapshot
    * @param {OpenOpts} opts
-   * @returns {{ kind: "existing", workspaceId: string } | { kind: "create", label: string }}
+   * @returns {Promise<{ kind: "existing", workspaceId: string } | { kind: "create", label: string }>}
    */
-  function resolveWindowWorkspace(host, snapshot, opts) {
+  async function resolveWindowWorkspace(host, snapshot, opts) {
     const workspaces = selectableWorkspaces(host, snapshot);
     if (typeof opts.parentSession === "string" && opts.parentSession.length > 0) {
       const existing = workspaces.find(
@@ -2007,22 +2007,12 @@ export function createDriver(deps = {}) {
     }
 
     if (opts.group) {
-      let callerTabLabel = null;
-      let callerWorkspaceLabel = null;
-      if (host === null) {
-        const wsEnv = typeof env.HERDR_WORKSPACE_ID === "string" ? env.HERDR_WORKSPACE_ID.trim() : "";
-        const tabEnv = typeof env.HERDR_TAB_ID === "string" ? env.HERDR_TAB_ID.trim() : "";
-        if (wsEnv) {
-          const wsObj = workspaces.find((w) => isPlainObject(w) && w.workspace_id === wsEnv);
-          if (typeof wsObj?.label === "string") callerWorkspaceLabel = wsObj.label;
-        }
-        if (tabEnv) {
-          const tabObj = (Array.isArray(snapshot.tabs) ? snapshot.tabs : []).find(
-            (t) => isPlainObject(t) && t.tab_id === tabEnv,
-          );
-          if (typeof tabObj?.label === "string") callerTabLabel = tabObj.label;
-        }
-      }
+      const callerTabLabel = opts.group.originTab === undefined
+        ? await originTab(host === null ? snapshot : null)
+        : opts.group.originTab;
+      const wsId = host === null ? env.HERDR_WORKSPACE_ID?.trim() : null;
+      const ws = wsId ? workspaces.find((w) => isPlainObject(w) && w.workspace_id === wsId) : null;
+      const callerWorkspaceLabel = typeof ws?.label === "string" ? ws.label : null;
       const groupLabel = groupedSessionLabel({
         callerTabLabel,
         callerWorkspaceLabel,
@@ -2802,9 +2792,21 @@ export function createDriver(deps = {}) {
     return observationFromRecord(record, hostNowMs);
   }
 
+  /** @param {Record<string, any> | null} [snapshot] */
+  async function originTab(snapshot = null) {
+    const id = env.HERDR_TAB_ID?.trim();
+    if (!id) return null;
+    const origin = snapshot ?? await readSnapshot(null).catch(() => null);
+    const tab = Array.isArray(origin?.tabs)
+      ? origin.tabs.find((t) => isPlainObject(t) && t.tab_id === id)
+      : null;
+    return typeof tab?.label === "string" ? tab.label : null;
+  }
+
   /** @type {LaneDriver} */
   const driver = {
     id: "herdr",
+    originTab,
 
     async available(host) {
       try {
@@ -3050,7 +3052,7 @@ export function createDriver(deps = {}) {
           }
         } else {
           const snapshot = await readSnapshot(host);
-          const target = resolveWindowWorkspace(host, snapshot, opts);
+          const target = await resolveWindowWorkspace(host, snapshot, opts);
           if (target.kind === "existing") {
             workspaceId = target.workspaceId;
             await createTabWindow(opts.windows[0], opts.name, Boolean(opts.focus));

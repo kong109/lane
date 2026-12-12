@@ -73,22 +73,30 @@ Run `lane <command> --help` for command flags. If you change the CLI help, regen
 
 ## Inspect worktrees across hosts
 
-Run `lane dashboard` for a read-only snapshot. Lane scans the current repository, local worktrees and controller checkouts known through lane pointers, and clones under each host's `projects` directory. Pointers also find remote worktrees outside that directory. You can run the command outside a Git repository.
+Run `lane dashboard` in a terminal to follow agents across hosts. Press `Tab` for worktrees, `?` for shortcuts, or `:` to search commands. Use `i` to type into an agent's pane and `Esc` to leave input mode. Press `d` to review changes and stage individual hunks. See the [dashboard guide](docs/dashboard.md) for keyboard and mouse controls, settings, and the optional Rex floating layer.
+
+Lane scans the current repository, local worktrees and controller checkouts known through lane pointers, and clones under each host's `projects` directory. Pointers also find remote worktrees outside that directory. You can run the command outside a Git repository.
 
 ```sh
 lane dashboard
+lane dashboard --tab worktrees
+lane dashboard --once
 lane dashboard --json --mux rex
 ```
 
-`WINDOW` shows whether the lane's window is open. `STATUS` shows the agent's state. A dash means the driver has no status to show. A question mark means a check could not determine the value. The JSON object contains `worktrees` and `unreachable`, an array of host names. Lane writes warnings to stderr and keeps the results from healthy hosts.
+Use `--once` for a read-only snapshot. Piping output or redirecting input also selects the snapshot. The interactive dashboard can look up pull requests and checks through the GitHub CLI.
 
-`AGE` measures time since the tip commit. `MERGED` checks ancestry against the default branch using existing refs. On remote hosts, Lane prefers the cached origin ref. The dashboard never fetches or checks pull requests, so squash merges can appear unmerged.
+In the snapshot, `WINDOW` shows whether the lane's window is open. `STATUS` shows the agent's state. A dash means the driver has no status to show. A question mark means a check could not determine the value. The JSON object contains `worktrees` and `unreachable`, an array of host names. Lane writes warnings to stderr and keeps the results from healthy hosts.
+
+`AGE` measures time since the tip commit. `MERGED` checks ancestry against the default branch using existing refs. On remote hosts, Lane prefers the cached origin ref. The snapshot never fetches or checks pull requests, so squash merges can appear unmerged.
 
 `STALE` marks clean, merged branches with no open lane window or running agent once they reach `cleanup.min_age` (one day by default). Lane excludes the main worktree, the default branch, detached checkouts, kept worktrees, forgotten lanes, lanes managed elsewhere, and lanes with unknown activity.
 
 ## Multiplexers and hosts
 
 `lane` runs on Linux, macOS, and Windows. Rex, tuios, and herdr support remote lanes through their own transports. tmux supports local lanes on hosts where tmux runs. The driver notes describe each multiplexer and its platform limits. [Rex](docs/drivers/rex.md), [tuios](docs/drivers/tuios.md), [herdr](docs/drivers/herdr.md), [tmux](docs/drivers/tmux.md).
+
+New remote lanes share a session named after the tab you launched them from. Rex and herdr use the tab label, tmux uses the window name, and tuios uses the workspace or window name. This also works when the remote uses a different multiplexer. An unnamed tab falls back to the project name. Use `--parent-session NAME` in window mode to choose a session or `--session` to give a lane its own session. Set `session_grouping: none` to disable grouping.
 
 ## JavaScript API
 

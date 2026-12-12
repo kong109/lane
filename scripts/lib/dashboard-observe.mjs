@@ -12,15 +12,21 @@ import { laneStatus } from "./status.mjs";
  *   status: "working" | "waiting" | "done" | "stalled" | "-",
  *   agentRunning: ProbeResult,
  * }} DashboardObservation
+ * @typedef {{
+ *   session: string,
+ *   open: ProbeResult,
+ *   seen: import("./types.mjs").AgentObservation | null,
+ * }} SessionObservation one window of a lane, and the agent seen in it
  */
 
 /**
  * @param {Context} context
  * @param {Lane[]} lanes
  * @param {Set<string>} unreachable
+ * @param {Map<Lane, SessionObservation[]>} [sessionsSeen] filled with each lane's windows, primary first
  * @returns {Promise<Map<Lane, DashboardObservation>>}
  */
-export async function observeDashboard(context, lanes, unreachable) {
+export async function observeDashboard(context, lanes, unreachable, sessionsSeen) {
   /** @type {Map<Lane, LaneSession[]>} */
   const sessionsOf = new Map(
     lanes.map((lane) => [lane, sessionRefsFor(lane).map((session) => ({ ...lane, session }))]),
@@ -43,6 +49,9 @@ export async function observeDashboard(context, lanes, unreachable) {
     const running = own.find((session) => agents.has(session));
     const seen = running && agents.get(running);
     const primaryLaunch = running?.session === lane.session ? lane.launch : null;
+    sessionsSeen?.set(lane, own.map((session, index) => ({
+      session: session.session, open: open[index], seen: agents.get(session) ?? null,
+    })));
     observed.set(lane, {
       window: open.includes(true) ? true : open.includes(null) ? null : false,
       status: (seen && laneStatus(seen, primaryLaunch, now)) || "-",
