@@ -585,6 +585,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     try {
       state.diff = await call(() => modules.diff.loadDiff(quiet, row, mux, mode, target.base));
     } catch (err) {
+      cwdRoot = null;
       state.diff = null;
       diffTarget = null;
       throw err;
@@ -622,14 +623,18 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
 
   /** Swap the stand-in row of `--diff` for the scanned one, which knows the agent that commit and merge go to. */
   function adoptCwdRow() {
-    if (!cwdRoot || diffTarget?.row.id !== STAND_IN || !state.snapshot) return;
+    if (!cwdRoot || !diffTarget || !state.snapshot) return;
     /** @param {Row} row */
     const here = (row) => row.host === "local" && localPathKey(row.path) === cwdRoot;
     const row = state.snapshot.agents.find(here) ?? state.snapshot.worktrees.find(here);
     if (!row) return;
     diffTarget = { row, base: baseFor(row) };
     const index = state.rows.findIndex(here);
-    if (index >= 0) state.index = index;
+    if (row.session) cwdRoot = null;
+    if (index >= 0) {
+      state.index = index;
+      if (state.selected) state.selected[state.tab] = state.rows[index].id;
+    }
   }
 
   /** @param {string} kind */
@@ -657,6 +662,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     send: (effect, row) => send(row, effect.text ?? "", "your comment"),
     diff: (_, row) => openDiff(row, "wip"),
     closeDiff: () => {
+      cwdRoot = null;
       state.diff = null;
       diffTarget = null;
     },

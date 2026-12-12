@@ -1109,6 +1109,22 @@ describe("--diff", () => {
     expect(h.callsTo("diffEvent")[0][1].id).toBe("here");
   });
 
+  test("keeps looking for the agent after the first partial worktree scan", async () => {
+    const { dir, context } = await workdir(true);
+    const worktrees = [row("tree", { path: dir, session: null })];
+    let agents = [row("other")];
+    const h = await start({
+      opts: { diff: true }, context, api: { refresh: async () => snap(agents, worktrees) },
+    });
+    await h.sees("diff=wip scroll=0 loading=false");
+    await h.sees("loading=false size=");
+    agents = [row("other"), row("late", { path: dir })];
+    await h.sees("other [late]");
+    h.type("c");
+    await until(() => h.count("diffEvent") === 1);
+    expect(h.callsTo("diffEvent")[0][1].id).toBe("late");
+  });
+
   test("says so outside a git worktree and shows the list", async () => {
     const { context } = await workdir(false);
     const h = await start({ opts: { diff: true }, context });
