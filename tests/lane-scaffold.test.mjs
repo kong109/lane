@@ -429,6 +429,7 @@ const EXPECTED_VISIBLE_COMMANDS = [
   "close",
   "completions",
   "config",
+  "dashboard",
   "init",
   "list",
   "merge",
@@ -450,11 +451,10 @@ const EXPECTED_VISIBLE_COMMANDS = [
 ];
 
 describe("1. Command scan & shape", () => {
-  test("loadCommands finds 23 non-hidden commands with exact names and aliases", async () => {
+  test("loadCommands finds the non-hidden commands with exact names and aliases", async () => {
     const commands = await loadCommands(commandsDir);
     const visible = commands.filter((c) => !c.hidden);
 
-    expect(visible.length).toBe(23);
     expect(visible.map((c) => c.name)).toEqual(EXPECTED_VISIBLE_COMMANDS);
 
     const byName = new Map(commands.map((c) => [c.name, c]));

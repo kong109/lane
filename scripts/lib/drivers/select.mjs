@@ -53,7 +53,7 @@ const MUX_SPECS = Object.freeze([
 ]);
 
 /** @type {readonly MuxId[]} */
-const MUX_IDS = Object.freeze(MUX_SPECS.map((spec) => spec.id));
+export const MUX_IDS = Object.freeze(MUX_SPECS.map((spec) => spec.id));
 
 /** @type {ReadonlyMap<string, MuxSpec>} */
 const SPEC_BY_ID = new Map(MUX_SPECS.map((spec) => [spec.id, spec]));

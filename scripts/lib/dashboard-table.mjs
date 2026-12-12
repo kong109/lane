@@ -1,8 +1,8 @@
+import { formatCompactAge } from "./commands/list.mjs";
 import { formatElapsed } from "./status.mjs";
 
 /**
- * One worktree in the dashboard. `null` means the fact could not be determined,
- * which the table shows as `?` so it never reads as "no".
+ * One worktree in the dashboard. `null` means the fact could not be determined.
  *
  * @typedef {object} DashboardRow
  * @property {string} host
@@ -63,22 +63,21 @@ const COLUMNS = [
   { header: "CLEAN", value: (row) => formatTristate(row.clean, "clean", "dirty") },
   {
     header: "AGE",
-    value: (row) =>
-      row.age_secs !== null ? formatElapsed(row.age_secs * 1000, "coarse") : UNKNOWN,
+    value: ({ age_secs }) => {
+      if (age_secs === null) return UNKNOWN;
+      return age_secs >= 86_400 ? formatCompactAge(age_secs) : formatElapsed(age_secs * 1000, "coarse");
+    },
   },
   { header: "WINDOW", value: (row) => formatTristate(row.window, "open", "no") },
   { header: "STATUS", value: (row) => row.status },
   { header: "RECORD", value: (row) => RECORD_LABELS[row.record] },
   { header: "FLAGS", value: formatFlags },
-  // Last and unpadded: a path can be long.
   { header: "LANE/PATH", value: (row) => row.handle ?? row.path },
 ];
 
 /**
- * Render dashboard rows as a one-shot text table, in the order given.
- *
  * @param {DashboardRow[]} rows
- * @returns {string} newline-terminated
+ * @returns {string}
  */
 export function formatDashboard(rows) {
   if (rows.length === 0) return "No worktrees found.\n";

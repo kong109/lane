@@ -29,6 +29,7 @@ const EXPECTED_VISIBLE_COMMANDS = [
   "close",
   "completions",
   "config",
+  "dashboard",
   "init",
   "list",
   "merge",
@@ -271,7 +272,7 @@ describe("lane completions <shell>", () => {
   test("main(['completions', shell]) generates valid scripts for all 5 shells", async () => {
     const driver = createTestDriver();
     const commands = await loadCommands(COMMANDS_DIR);
-    expect(commands.filter((c) => !c.hidden).length).toBe(23);
+    expect(commands.filter((c) => !c.hidden).length).toBe(EXPECTED_VISIBLE_COMMANDS.length);
     expect(commands.some((c) => c.name === "_complete" && c.hidden === true)).toBe(true);
 
     for (const shell of SUPPORTED_SHELLS) {

@@ -28,8 +28,6 @@ function row(overrides = {}) {
 }
 
 /**
- * Split the table into trimmed cells; columns are separated by two or more spaces.
- *
  * @param {string} table
  * @returns {string[][]}
  */
@@ -112,6 +110,12 @@ describe("formatDashboard", () => {
   test("labels a detached worktree", () => {
     const [header, line] = cellsOf(formatDashboard([row({ branch: null })]));
     expect(line[header.indexOf("BRANCH")]).toBe("(detached)");
+  });
+
+  test("shows long ages in days or larger units", () => {
+    const [header, days, weeks] = cellsOf(formatDashboard([row({ age_secs: 172800 }), row({ age_secs: 604800 })]));
+    expect(days[header.indexOf("AGE")]).toBe("2d");
+    expect(weeks[header.indexOf("AGE")]).toBe("1w");
   });
 
   test("labels each record kind", () => {

@@ -153,7 +153,7 @@ async function atomicWriteJson(io, hostPath, value) {
  * @param {unknown} val
  * @returns {val is Lane}
  */
-function isLaneRecord(val) {
+export function isLaneRecord(val) {
   if (!val || typeof val !== "object") return false;
   const obj = /** @type {Record<string, unknown>} */ (val);
   return (

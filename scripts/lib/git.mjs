@@ -519,10 +519,18 @@ export async function worktreeList(io, repo, opts = {}) {
   if (res.code !== 0) {
     throw new LaneError("error", gitDetail(`git worktree list in '${repo}'`, res));
   }
+  return parseWorktreeList(res.stdout, legacy);
+}
 
+/**
+ * @param {string} stdout
+ * @param {boolean} legacy
+ * @returns {WorktreeEntry[]}
+ */
+export function parseWorktreeList(stdout, legacy) {
   /** @type {WorktreeEntry[]} */
   const entries = [];
-  const lines = legacy ? res.stdout.split(/\r?\n/) : res.stdout.split("\0");
+  const lines = legacy ? stdout.split(/\r?\n/) : stdout.split("\0");
   /** @type {WorktreeEntry | null} */
   let current = null;
 

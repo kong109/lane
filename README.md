@@ -46,6 +46,7 @@ lane status example
   close        Close a worktree's multiplexer session (keeps the worktree and branch)
   completions  Generate shell completions
   config       Manage global configuration
+  dashboard    Show worktrees and lane activity across projects and hosts.
   init         Generate example .lane.yaml configuration file
   list, ls     List lanes and worktrees for the current repository.
   merge        Merge a lane branch into its base branch and clean up.
@@ -69,6 +70,21 @@ lane status example
 <!-- commands:end -->
 
 Run `lane <command> --help` for command flags. If you change the CLI help, regenerate this list with `bun run docs:commands`.
+
+## Inspect worktrees across hosts
+
+Run `lane dashboard` for a read-only snapshot. Lane scans the current repository, local worktrees and controller checkouts known through lane pointers, and clones under each host's `projects` directory. Pointers also find remote worktrees outside that directory. You can run the command outside a Git repository.
+
+```sh
+lane dashboard
+lane dashboard --json --mux rex
+```
+
+`WINDOW` shows whether the lane's window is open. `STATUS` shows the agent's state. A dash means the driver has no status to show. A question mark means a check could not determine the value. The JSON object contains `worktrees` and `unreachable`, an array of host names. Lane writes warnings to stderr and keeps the results from healthy hosts.
+
+`AGE` measures time since the tip commit. `MERGED` checks ancestry against the default branch using existing refs. On remote hosts, Lane prefers the cached origin ref. The dashboard never fetches or checks pull requests, so squash merges can appear unmerged.
+
+`STALE` marks clean, merged branches with no open lane window or running agent once they reach `cleanup.min_age` (one day by default). Lane excludes the main worktree, the default branch, detached checkouts, kept worktrees, forgotten lanes, lanes managed elsewhere, and lanes with unknown activity.
 
 ## Multiplexers and hosts
 

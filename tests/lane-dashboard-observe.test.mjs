@@ -11,7 +11,6 @@ function lane(handle, extra = {}) {
   return { handle, mux: "rex", host: "local", session: `s-${handle}`, launch: null, ...extra };
 }
 
-/** A driver whose answers come from two tables keyed by session; an Error entry throws. */
 function fakeDriver({ alive = {}, status = {}, batch = false }) {
   const answer = (table, session, missing) => {
     const value = Object.hasOwn(table, session) ? table[session] : missing;
