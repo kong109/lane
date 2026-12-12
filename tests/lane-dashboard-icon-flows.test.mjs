@@ -18,6 +18,7 @@ function start(loadRexArt, env = { REX_BLOCK: "probe" }, mux) {
     },
     data: { refresh: async () => ({ agents: [agent], worktrees: [], warnings: [] }) },
     metadata: { gitLog: async () => "" },
+    prompts: { loadPromptHistory: async () => ({ preview: "", entries: [] }) },
     actions: { capture: async () => "" },
   });
   const output = () => app.display.writes.join("");
@@ -46,6 +47,14 @@ test("late Rex artwork replaces the symbol and follows tab and theme changes", a
     app.display.writes.length = 0;
     app.type("\t");
     await until(() => output().includes("a=p,"), "Agents restores the logo");
+    app.type("H");
+    await until(() => output().includes("a=d,d=i,"), "overlay removes images above the text layer");
+    expect(cell()).toBe("✳");
+    expect(app.frame.hits.every(hit => hit.action.startsWith("prompt"))).toBe(true);
+    app.display.writes.length = 0;
+    app.type("\x1b");
+    await until(() => output().includes("a=p,"), "Esc restores the image");
+    expect(output()).not.toContain("a=t,");
     app.type("T");
     await until(() => cell() === "✳", "Graphite Code uses a symbol");
     expect(output()).toContain("a=d,d=i,");
