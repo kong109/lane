@@ -8,7 +8,7 @@ import { defaultContext } from "../scripts/lib/context.mjs";
 import { act, capture, cleanCapture, GUIDE_URL, inputFor } from "../scripts/lib/dashboard/actions.mjs";
 import { pickApp, REFUSED_MESSAGE } from "../scripts/lib/dashboard/actions-rex.mjs";
 import * as herdrRefs from "../scripts/lib/drivers/herdr.mjs";
-import { decodeRef, encodeRef } from "../scripts/lib/drivers/rex.mjs";
+import { createDriver as createRexDriver, decodeRef, encodeRef } from "../scripts/lib/drivers/rex.mjs";
 import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
 import * as tuiosRefs from "../scripts/lib/drivers/tuios.mjs";
 import { projectOf, readLane, writeLane, writePointer } from "../scripts/lib/lanes.mjs";
@@ -292,6 +292,34 @@ describe("capture", () => {
     expect(cleanCapture(raw)).toBe("a\x1b[31mred\x1b[0mbc\nd31me");
   });
 
+  test("Rex VT gaps become spaces without replaying cursor movement", () => {
+    expect(cleanCapture("bg-under\x1b[8C\x1b[1mTABbright\x1b[0m")).toBe("bg-under        \x1b[1mTABbright\x1b[0m");
+    expect(cleanCapture("a\x1b[Cb\x1b[0Cc\x1b[2Dd")).toBe("a b cd");
+    expect(cleanCapture("a\x1b[999999999Cb")).toBe("ab");
+  });
+
+  test("Rex previews preserve syntax colors without changing ordinary captures", async () => {
+    const session = encodeRef({
+      v: 1, kind: "pane", host: "box", sessionId: "session:s", windowId: "window:w", blockId: "block:b",
+    });
+    const styled = "\x1b[1m\x1b[38;2;42;177;218mconst\x1b[0m\r\n\x1b[3m\x1b[38;5;163m123\x1b[0m";
+    const calls = [];
+    const driver = createRexDriver({
+      transport: {
+        async run(args) {
+          calls.push(args);
+          const stdout = args.includes("--format=vt") ? styled + "\x1b[2J\n" : "const\n123\n";
+          return { code: 0, stdout, stderr: "" };
+        },
+      },
+    });
+    const ctx = { driverFor: async () => driver };
+    expect(await capture(ctx, rowOf({ mux: "rex", session }))).toBe(styled.replace("\r\n", "\n"));
+    expect(await driver.capture(session, {})).toBe("const\n123\n");
+    const plain = ["--autostart=false", "-S", "box", "capture", "-s", "session:s", "-b", "block:b", "--trim", "--unwrap"];
+    expect(calls).toEqual([[...plain, "--format=vt"], plain]);
+  });
+
   test("returns the tail of the pane's output and nothing for a row without one", async () => {
     const lines = Array.from({ length: 260 }, (_, i) => `line ${i + 1}`);
     const driver = {
@@ -304,7 +332,7 @@ describe("capture", () => {
     };
     const ctx = { driverFor: async () => driver };
     const text = await capture(ctx, rowOf({ mux: "tmux", session: "pane-1" }));
-    expect(driver.asked).toEqual([{ session: "pane-1", opts: { lines: 200 } }]);
+    expect(driver.asked).toEqual([{ session: "pane-1", opts: { lines: 200, styled: true } }]);
     expect(text.split("\n")).toHaveLength(200);
     expect(text.endsWith("line 260")).toBe(true);
 
