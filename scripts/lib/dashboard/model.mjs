@@ -23,7 +23,9 @@
  * - `state.tip` is true until the user hides the tip with `x`.
  * - Mouse events may carry `time` (ms) for double-click detection; `Date.now()` is used otherwise.
  * - Palette and footer run a command by passing `{type: "key", key}` with the key from
- *   `commands(state)`. The `1-9` entry is display only.
+ *   `commands(state)`. The `1-9` entry is display only. While `state.diff` is set the keys are the
+ *   ones `diffEvent` accepts, so send them there.
+ * - Open the help dialog with `helpCommands(state)`, which also lists shortcuts that cannot run now.
  */
 
 /** @typedef {import("../dashboard-table.mjs").DashboardRow} DashboardRow */
@@ -691,12 +693,78 @@ function exitKey(configured) {
 }
 
 /**
- * Shortcuts that would do something right now, in display order, for the palette, footer and help.
+ * The part of an open diff the command lists read. See `Diff` in `diff.mjs`.
  *
+ * @typedef {{ mode: "wip" | "review" | "patch", hunkIndex?: number, hunkCount?: number,
+ *   hunkState?: string, comment?: string }} DiffView
+ */
+/**
+ * @typedef {object} DiffBinding
+ * @property {string} key a key `diffEvent` accepts
+ * @property {string} label
+ * @property {Array<DiffView["mode"]>} [modes] every mode when absent
+ * @property {(diff: DiffView) => boolean} [blocked] true when the key would do nothing now
+ */
+
+/** @type {NonNullable<DiffBinding["blocked"]>} */
+const noHunk = (diff) => !((diff.hunkCount ?? 0) > 0);
+/** @type {Array<DiffView["mode"]>} */
+const VIEW = ["wip", "review"];
+/** @type {Array<DiffView["mode"]>} */
+const PATCH = ["patch"];
+
+/**
+ * The diff view's shortcuts, in display order. `diff.mjs` handles the keys; this is their list.
+ *
+ * @type {DiffBinding[]}
+ */
+const DIFF_BINDINGS = [
+  { key: "y", label: "Stage hunk", modes: PATCH, blocked: noHunk },
+  { key: "n", label: "Skip hunk", modes: PATCH, blocked: noHunk },
+  { key: "u", label: "Undo last staged hunk", modes: PATCH },
+  { key: "s", label: "Split hunk", modes: PATCH, blocked: (diff) => noHunk(diff) || diff.hunkState === "staged" },
+  { key: "o", label: "Add comment", modes: PATCH, blocked: noHunk },
+  {
+    key: "j",
+    label: "Next hunk",
+    modes: PATCH,
+    blocked: (diff) => (diff.hunkIndex ?? 0) + 1 >= (diff.hunkCount ?? 0),
+  },
+  { key: "k", label: "Previous hunk", modes: PATCH, blocked: (diff) => (diff.hunkIndex ?? 0) <= 0 },
+  { key: "j", label: "Scroll down one line", modes: VIEW },
+  { key: "k", label: "Scroll up one line", modes: VIEW },
+  { key: "Ctrl+d", label: "Scroll down one page" },
+  { key: "Ctrl+u", label: "Scroll up one page" },
+  { key: "Tab", label: "Switch to review diff", modes: ["wip"] },
+  { key: "Tab", label: "Switch to WIP diff", modes: ["review"] },
+  { key: "a", label: "Enter patch mode", modes: ["wip"] },
+  { key: "c", label: "Commit with agent", modes: VIEW },
+  { key: "m", label: "Merge with agent", modes: VIEW },
+  { key: ":", label: "Open command palette" },
+  { key: "?", label: "Show help" },
+  { key: "q", label: "Close diff", modes: VIEW },
+  { key: "q", label: "Exit patch mode", modes: PATCH },
+  { key: "Ctrl+c", label: "Quit" },
+];
+
+/**
  * @param {State} state
+ * @param {boolean} all also list shortcuts that cannot run now
  * @returns {Command[]}
  */
-export function commands(state) {
+function listCommands(state, all) {
+  const diff = /** @type {DiffView | null} */ (state.diff);
+  if (diff) {
+    if (diff.comment !== undefined) {
+      return [
+        { key: "Enter", label: "Send comment" },
+        { key: "Esc", label: "Cancel comment" },
+      ];
+    }
+    return DIFF_BINDINGS.filter(
+      (binding) => (binding.modes?.includes(diff.mode) ?? true) && (all || !binding.blocked?.(diff)),
+    ).map(({ key, label }) => ({ key, label }));
+  }
   if (state.mode === "input") {
     return [{ key: exitKey(state.config.input_exit_key), label: "Exit input mode" }];
   }
@@ -708,8 +776,30 @@ export function commands(state) {
   }
   const row = currentRow(state);
   return BINDINGS.filter(
-    (binding) => (binding.tab ?? state.tab) === state.tab && !binding.blocked?.(state, row),
+    (binding) => (binding.tab ?? state.tab) === state.tab && (all || !binding.blocked?.(state, row)),
   ).map(({ key, label }) => ({ key, label }));
+}
+
+/**
+ * Shortcuts that would do something right now, in display order, for the palette and footer.
+ * While a diff is open these are the diff's shortcuts.
+ *
+ * @param {State} state
+ * @returns {Command[]}
+ */
+export function commands(state) {
+  return listCommands(state, false);
+}
+
+/**
+ * Every shortcut of the current view for the help dialog, including the ones that cannot run now,
+ * such as row commands in an empty table.
+ *
+ * @param {State} state
+ * @returns {Command[]}
+ */
+export function helpCommands(state) {
+  return listCommands(state, true);
 }
 
 // --- events ---------------------------------------------------------------------------------------
