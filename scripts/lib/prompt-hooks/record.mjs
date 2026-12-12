@@ -52,7 +52,9 @@ function remember(kind, pane, input) {
   if (!text) return;
   const session = input.session_id ?? input.sessionId ?? input.conversationId ?? input.conversation_id;
   const thread = typeof session === "string" && session ? hash(session) : null;
-  const root = join(homedir(), ".local", "state", "lane", "prompt-hooks");
+  // Muse passes HOME but strips USERPROFILE from Windows hooks.
+  const home = kind === "muse" && process.env.HOME || homedir();
+  const root = join(home, ".local", "state", "lane", "prompt-hooks");
   mkdirSync(root, { mode: 0o700, recursive: true });
   const dir = lstatSync(root);
   if (!dir.isDirectory() || (process.platform !== "win32" && (dir.mode & 0o077))) return;

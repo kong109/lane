@@ -136,3 +136,59 @@ test("a recorder checked out with Windows line endings supports another agent", 
   expect(ok("install", "pi")[0].status).toBe("installed");
   expect(ok("status", "claude")[0].status).toBe("installed");
 });
+
+test.skipIf(process.env.LANE_MUSE_E2E !== "1")("Muse echo sends a prompt to the installed recorder", () => {
+  Object.assign(env, {
+    APPDATA: join(home, "roaming"), LOCALAPPDATA: join(home, "data"),
+    XDG_DATA_HOME: join(home, "data"), XDG_STATE_HOME: join(home, "state"),
+    MUSE_NO_AUTO_UPDATE: "1", TBH_DISABLE_TELEMETRY: "1", TBH_DISABLE_DEFAULT_PLUGIN_INSTALL: "1",
+  });
+  delete env.TBH_MANAGED_HOOKS_PATH;
+  ok("install", "muse");
+  const result = spawnSync('muse exec --provider echo "synthetic prompt"', {
+    shell: true, cwd: home, env, encoding: "utf8", input: "", timeout: 25000,
+  });
+  expect(result.status).toBe(0);
+  const files = readdirSync(state);
+  expect(files).toHaveLength(1);
+  const record = JSON.parse(readFileSync(join(state, files[0]), "utf8"));
+  expect(record.events.map(e => e.text)).toEqual(["synthetic prompt"]);
+});
+
+function refresh() {
+  const scripts = join(cli, "..");
+  const result = spawnSync("node", [join(scripts, "install-release.mjs"), join(scripts, ".."), "--no-rex"], {
+    env: { ...env, XDG_DATA_HOME: join(home, "data"), LOCALAPPDATA: join(home, "data") }, cwd: home, encoding: "utf8",
+  });
+  expect(result.status, result.stderr).toBe(0);
+}
+
+test("an upgrade respects disabling Antigravity and removing a Claude hook", () => {
+  ok("install", "agy", "claude");
+  const path = join(home, ".gemini", "config", "hooks.json");
+  const config = JSON.parse(readFileSync(path, "utf8"));
+  config["lane-prompt-capture"].enabled = false;
+  writeFileSync(path, JSON.stringify(config));
+  const settings = join(home, ".claude", "settings.json");
+  writeFileSync(settings, "{}");
+  refresh();
+  expect(readFileSync(path, "utf8")).toBe(JSON.stringify(config));
+  expect(readFileSync(settings, "utf8")).toBe("{}");
+  expect(ok("status", "agy")[0].status).toBe("outdated");
+});
+
+test("an upgrade migrates a previous Node command without duplicates", () => {
+  ok("install", "claude");
+  const flag = join(recorder, "..", "claude.enabled");
+  const settings = join(home, ".claude", "settings.json");
+  const current = JSON.parse(readFileSync(flag, "utf8")).command;
+  for (const path of [flag, settings]) {
+    const content = readFileSync(path, "utf8").replace(JSON.stringify(current), '"stale-node command"');
+    writeFileSync(path, content);
+  }
+  expect(ok("status", "claude")[0].status).toBe("outdated");
+  refresh();
+  expect(ok("status", "claude")[0].status).toBe("installed");
+  const groups = JSON.parse(readFileSync(settings, "utf8")).hooks.UserPromptSubmit;
+  expect(groups.flatMap(g => g.hooks.map(h => h.command))).toEqual([current]);
+});

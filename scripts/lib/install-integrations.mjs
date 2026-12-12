@@ -50,22 +50,28 @@ function installRex(home, scripts, requested) {
   const prefix = "-- Installed by Lane ";
   const lua = readFileSync(module, "utf8");
   const body = previous?.slice(previous.indexOf("\n") + 1);
-  if (previous !== null && previous !== lua && !previous.startsWith(prefix + hash(body) + "\n")) {
+  // The stock script in v0.3.0 through v0.3.4 bound Shift+Cmd+D inside the module.
+  const legacy = previous !== null && hash(previous.replaceAll("\r\n", "\n")) ===
+    "75e43831dba97562d2278a7d8c0b35d7bfe131882b392013fed3a29c5debe0d2";
+  if (previous !== null && !legacy && previous !== lua && !previous.startsWith(prefix + hash(body) + "\n")) {
     process.stderr.write(`Kept custom Rex script at ${path}\n`);
     return;
   }
   const prior = read(init);
   const config = prior ?? "";
+  const first = previous === null || legacy;
+  const loaded = /^\s*require\s*\(?\s*["']lane-dashboard["']/m.test(config);
+  const lines = [];
+  if ((first || requested) && !loaded) lines.push('require("lane-dashboard")');
+  if ((first || lines.length) && !/(?:cmd\+shift|shift\+cmd)\+k["']|["']lane_dashboard["']/i.test(config)) {
+    lines.push('rex.bind("shift+cmd+k", "lane_dashboard")');
+  }
   publish(path, previous, prefix + hash(lua) + "\n" + lua);
-  if ((requested || previous === null) && !/^\s*require\s*\(?\s*["']lane-dashboard["']/m.test(config)) {
+  if (lines.length) {
     const newline = config.includes("\r\n") ? "\r\n" : "\n";
-    const lines = ['require("lane-dashboard")'];
-    if (!/(?:cmd\+shift|shift\+cmd)\+k["']|["']lane_dashboard["']/i.test(config)) {
-      lines.push('rex.bind("shift+cmd+k", "lane_dashboard")');
-    }
     publish(init, prior, config + (config && !config.endsWith("\n") ? newline : "") + lines.join(newline) + newline);
   }
-  if (requested || previous === null) process.stdout.write("Installed Rex action lane_dashboard. Reload the Rex configuration to use it.\n");
+  if (requested || first) process.stdout.write("Installed Rex action lane_dashboard. Reload the Rex configuration to use it.\n");
 }
 
 export async function installIntegrations(home, scripts, args) {
@@ -79,7 +85,7 @@ export async function installIntegrations(home, scripts, args) {
   const failed = [];
   for (const kind of KNOWN_AGENT_KINDS) {
     if (!all && !lstatSync(join(root, kind + ".enabled"), { throwIfNoEntry: false })) continue;
-    const result = await configure({ home, env: process.env }, kind, "install");
+    const result = await configure({ home, env: process.env }, kind, all ? "install" : "refresh");
     if (result.status === "error") failed.push(kind);
     if (result.status !== "unavailable") process.stdout.write(`Prompt hook ${kind}: ${result.status} ${result.note ?? ""}\n`);
   }

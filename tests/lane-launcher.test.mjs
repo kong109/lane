@@ -367,3 +367,11 @@ test("an existing Rex shortcut stays assigned to its action", () => {
   expect(install().status).toBe(0);
   expect(readFileSync(init, "utf8")).toBe(existing + 'require("lane-dashboard")\r\n');
 });
+
+test("reinstall fills in the missing Rex module and binding beside an existing require", () => {
+  const { install, init } = installFixture({ real: true });
+  mkdirSync(dirname(init));
+  writeFileSync(init, 'require("lane-dashboard")\n');
+  expect(install("--rex").status).toBe(0);
+  expect(readFileSync(init, "utf8")).toBe('require("lane-dashboard")\nrex.bind("shift+cmd+k", "lane_dashboard")\n');
+});

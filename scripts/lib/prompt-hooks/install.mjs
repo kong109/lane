@@ -54,6 +54,10 @@ async function replace(path, before, content) {
 function shellCommand(node, recorder, kind) {
   const quote = arg => "'" + arg.replaceAll("'", "'\\''") + "'";
   if (!windows) return [node, recorder, kind].map(quote).join(" ");
+  if (kind === "muse") {
+    // Muse on Windows passes embedded double quotes literally to the hook command.
+    return "node -e import(require('node:url').pathToFileURL(process.env.HOME+'/.local/share/lane/prompt-hooks/record.mjs')) lane muse";
+  }
   if (/["$%`!\r\n]/.test(recorder)) throw new Error("Cannot quote the hook path");
   return 'node "' + recorder.replaceAll("\\", "/") + '" ' + kind;
 }
@@ -70,17 +74,25 @@ function vibe(before, command, enabled) {
 }
 
 async function plan(kind, options, marker, read) {
-  const { home, command, enabled } = options;
+  const { home, command, enabled, refresh } = options;
+  const old = marker?.command ?? command;
   if (extensions.has(kind)) {
     const { path, content } = extension(kind, options);
     const before = await read(path);
+    if (refresh && before === null) return null;
     if (before !== null && before !== content && digest(before) !== marker?.digest) throw new Error("Custom extension");
     return { files: [{ path, content: enabled ? content : null }], digest: digest(content) };
   }
-  if (kind === "muse") return { files: await museChanges({ ...options, read }) };
+  if (kind === "muse") {
+    if (refresh && (await museChanges({ ...options, command: old, read })).length) return null;
+    return { files: await museChanges({ ...options, read }) };
+  }
   if (kind === "vibe") {
     const path = join(home, ".vibe", "hooks.toml");
-    return { files: [{ path, content: vibe(await read(path), command, enabled) }] };
+    let text = await read(path);
+    if (refresh && vibe(text, old, true) !== text) return null;
+    if (old !== command) text = vibe(text, old, false);
+    return { files: [{ path, content: vibe(text, command, enabled) }] };
   }
   const path = kind === "agy" ? agyPath(options) : submitPath(kind, options);
   if (!path) return null;
@@ -88,7 +100,11 @@ async function plan(kind, options, marker, read) {
   const config = before === null ? {} : JSON.parse(before.replace(/^\uFEFF/, ""));
   const original = JSON.stringify(config);
   if (!config || Array.isArray(config) || typeof config !== "object") throw new Error("Invalid settings");
-  const updated = kind === "agy" ? updateAgy(config, command, enabled) : updateSubmit(kind, config, command, enabled);
+  const update = kind === "agy" ? updateAgy : updateSubmit.bind(null, kind);
+  // A routine upgrade must not restore a deleted or disabled hook.
+  if (refresh && original !== JSON.stringify(update(config, old, true))) return null;
+  const current = old === command ? config : update(config, old, false);
+  const updated = update(current, command, enabled);
   const content = original === JSON.stringify(updated) ? before : json(updated);
   return { files: [{ path, content }] };
 }
@@ -99,6 +115,7 @@ export async function configure({ home, env }, kind, action, dryRun = false) {
   const flag = join(dir, kind + ".enabled");
   const node = process.execPath;
   const enabled = action !== "remove";
+  const refresh = action === "refresh";
   const original = new Map();
   const snapshot = async path => {
     if (!original.has(path)) original.set(path, await read(path));
@@ -108,8 +125,9 @@ export async function configure({ home, env }, kind, action, dryRun = false) {
     const before = await snapshot(flag);
     if (!before && !(await present(kind, env))) return { status: "unavailable", note: "CLI not on PATH" };
     const marker = before ? JSON.parse(before) : null;
-    const command = marker?.command ?? shellCommand(node, recorder, kind);
-    const changes = await plan(kind, { home, env, node, recorder, command, enabled }, marker, snapshot);
+    const command = !enabled && marker?.command ? marker.command : shellCommand(node, recorder, kind);
+    const changes = await plan(kind, { home, env, node, recorder, command, enabled, refresh }, marker, snapshot);
+    if (!changes && refresh) return { status: "skipped", note: "Hook disabled or changed" };
     if (!changes) return { status: "unavailable", note: "No supported submission event" };
     const code = await readFile(new URL("./record.mjs", import.meta.url), "utf8");
     const existing = await snapshot(recorder);

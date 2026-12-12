@@ -435,6 +435,7 @@ const EXPECTED_VISIBLE_COMMANDS = [
   "merge",
   "open",
   "path",
+  "prompt-hooks",
   "reap-agents",
   "rebase",
   "remote",

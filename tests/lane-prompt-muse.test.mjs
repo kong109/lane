@@ -222,7 +222,7 @@ describe("refuses to guess", () => {
   });
 });
 
-describe.skipIf(process.env.LANE_MUSE_E2E !== "1")("Muse Code itself", () => {
+describe.skipIf(process.platform === "win32" || process.env.LANE_MUSE_E2E !== "1")("Muse Code itself", () => {
   test("runs the installed hook with the prompt on stdin and the pane variables", async () => {
     const root = mkdtempSync(join(tmpdir(), "lane-prompt-muse-test-"));
     try {
