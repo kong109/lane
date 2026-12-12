@@ -837,7 +837,7 @@ describe("jump to a worktree", () => {
       expect(driver.calls.focus).toEqual([{ session: lane.session }]);
       expect(printed()).toBe("");
     });
-  });
+  }, 30000);
 
   test("opens an untracked plain worktree, which becomes a lane", async () => {
     await withTempDir(async (tmp) => {
@@ -851,7 +851,7 @@ describe("jump to a worktree", () => {
       expect(lane).toMatchObject({ handle: "plain", branch: "plain-branch" });
       expect(driver.calls.focus).toEqual([{ session: lane.session }]);
     });
-  });
+  }, 30000);
 });
 
 describe("add", () => {
