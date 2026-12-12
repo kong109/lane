@@ -35,13 +35,15 @@ On **Agents**, the **Agent** column identifies the CLI. Rex can display its side
 | Herdr | Workspace label | Tab label |
 | TUIOS | Session name | Named workspace or custom window name |
 
+On macOS, Lane reads glyphs from the local Rex.app when running in Rex. On other hosts, you can supply `~/.config/lane/rex-icons.json` with `dark` and `light` objects keyed by agent kind. Each value is a base64 PNG of at most 4,000 characters. Lane uses text labels when images are unavailable.
+
 A dash means the name is unavailable. The numbered suffix on a worktree distinguishes multiple agents in the same checkout.
 
 On **Worktrees**, press `f` or click the view name to cycle through **Both**, **Primary only**, and **Linked only**. This setting works alongside project and text filters and survives a restart. It uses Git's primary checkout flag, so a linked worktree on `main` still counts as linked.
 
 ## Find a lane
 
-Use `j` and `k` or the arrow keys to move. Press `/` and type part of a name. Press `Enter` to accept the filter or `Esc` to clear it. Use `T` to cycle through color themes.
+Use `j` and `k` or the arrow keys to move. Press `/` and type part of a name. On Agents you can combine terms such as `codex office build` to match the CLI, session and tab. Press `Enter` to accept the filter or `Esc` to clear it. Use `T` to cycle through color themes.
 
 Press `s` to open **Sort**, then press the shortcut for the order you want. You can also click a choice or move with `j` and `k` and press `Enter`. Press `Esc` to cancel. Lane keeps the selected row and remembers each tab's order.
 

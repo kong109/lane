@@ -299,6 +299,19 @@ describe("filters", () => {
     expect(ids(state)).toHaveLength(4);
   });
 
+  test("Agents search combines the agent kind with its session and tab names", () => {
+    const state = loaded();
+    const agents = state.snapshot.agents.map(row => ({
+      ...row,
+      kind: row.id === "a" ? "claude" : "codex",
+      sessionName: row.id === "c" ? "Home" : "Office",
+      tabName: row.id === "d" ? "Plan" : "Build",
+    }));
+    setSnapshot(state, { ...state.snapshot, agents });
+    press(state, "/", ..."codex office build", "Enter");
+    expect(ids(state)).toEqual(["b"]);
+  });
+
   test("keys typed into the filter never run commands", () => {
     const state = loaded();
     press(state, "/");

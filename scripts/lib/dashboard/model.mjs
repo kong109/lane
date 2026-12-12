@@ -363,7 +363,7 @@ function sortRows(rows, keys) {
 function haystack(row, tab) {
   const fields =
     tab === "agents"
-      ? [row.project, row.handle, row.branch, row.title]
+      ? [row.project, row.handle, row.branch, row.title, row.kind, row.sessionName, row.tabName]
       : [row.project, row.handle, row.branch, row.path];
   return fields.filter((field) => typeof field === "string").join("\n").toLowerCase();
 }
