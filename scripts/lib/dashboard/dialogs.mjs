@@ -434,14 +434,37 @@ const remove = {
   },
 };
 
-/** @param {Row} row */
+/**
+ * Why a worktree can go, or null. A finished pull request marked `outdated` lacks commits of the
+ * branch, so it proves nothing. Only a branch that tracks no upstream counts as merged locally;
+ * rows that carry no upstream fact are taken to track none.
+ * @param {Row} row
+ */
 function sweepReason(row) {
-  if (row.pr?.state === "MERGED") return "PR merged";
-  if (row.pr?.state === "CLOSED") return "PR closed";
+  const pr = row.pr?.outdated && row.pr.state !== "OPEN" ? null : row.pr;
+  if (pr?.state === "MERGED") return "PR merged";
+  if (pr?.state === "CLOSED") return "PR closed";
   if (row.git?.gone) return "upstream gone";
-  if (row.pr) return null;
+  if (pr || row.git?.upstream) return null;
   if (row.merged === "merged") return "merged locally";
   return row.merged === "squash-merged" ? "squash-merged" : null;
+}
+
+/**
+ * @param {Row} row
+ * @returns {boolean} whether the row holds the base or the remote default branch
+ */
+function onTrunk(row) {
+  return row.branch !== null && (row.branch === row.base || row.git?.trunk === true);
+}
+
+/**
+ * @param {Row} row
+ * @returns {string | null} why the row cannot be ticked
+ */
+function sweepBlock(row) {
+  if (row.clean === false || row.git?.added > 0 || row.git?.deleted > 0) return "dirty";
+  return row.clean === true ? null : "state unknown";
 }
 
 /**
@@ -481,21 +504,23 @@ function sweepCandidates(state, services) {
   const current = holdsCwd(services);
   const rows = (state.snapshot?.worktrees ?? []).filter((row) =>
     (!state.project || row.project === state.project) &&
-    !row.main && !row.kept && row.record !== "foreign" &&
+    !row.main && !onTrunk(row) && !row.kept && row.record !== "foreign" &&
     !removing(state).has(row.id) && !current(row) && sweepReason(row));
   const manyProjects = new Set(rows.map((row) => row.project)).size > 1;
   return rows.map((row) => {
     const reason = sweepReason(row);
-    const blocked = row.clean === true ? null : row.clean === false ? "dirty" : "state unknown";
-    const working = row.status === "working";
+    const blocked = sweepBlock(row);
+    // An upstream that is gone says nothing about commits made after the pull request.
+    const unproven = reason === "upstream gone" && row.pr?.outdated;
+    const hold = row.status === "working" ? "agent working" : unproven ? "new commits" : null;
     const where = `${manyProjects ? `${plain(row.project)}/` : ""}${nameOf(row)}${row.host === "local" ? "" : ` @${plain(row.host)}`}`;
     return {
       row,
       name: where,
       reason,
       blocked,
-      note: blocked ?? (working ? "agent working" : null),
-      ticked: !blocked && !working && (reason !== "merged locally" || row.stale),
+      note: blocked ?? hold,
+      ticked: !blocked && !hold && (reason !== "merged locally" || row.stale === true),
     };
   });
 }
