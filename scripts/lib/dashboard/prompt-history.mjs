@@ -17,15 +17,15 @@ import { PROMPT_HELPER_SCRIPT } from "./prompt-history-helper.mjs";
  * @typedef {{ line: number, text: string, timestamp: number | null }} PromptEntry
  * @typedef {{ preview: string, entries: PromptEntry[] }} PromptHistory
  * @typedef {{ text: string, timestamp: number | null }} PromptEvent one user prompt as the agent recorded it
- * @typedef {{ text: string, shaded: boolean, bright: number }} ScreenRow `bright` is the column of
- *   the last character that is not dim, or -1
- * @typedef {{ line: number, text: string, menu: boolean }} Shown a prompt as the pane draws it;
- *   `menu` marks one that looks like a choice in a numbered list
+ * @typedef {{ text: string, shaded: boolean, lastBrightColumn: number }} ScreenRow
+ * @typedef {{ line: number, text: string, looksLikeMenuChoice: boolean }} Shown
  */
 
 const PROMPT_LINES = 8000;
 const TIMEOUT_MS = 15_000;
 const MAX_TEXT = 20_000;
+const BIDI_CONTROLS = /[\u202a-\u202e\u2066-\u2069]/g;
+const WRAP_MARGIN = 6;
 /** The fewest characters, spaces aside, that let a cut-off prompt stand for a longer one. */
 const MIN_PARTIAL = 24;
 
@@ -86,17 +86,17 @@ function screenRows(preview) {
   return preview.split("\n").map(line => {
     let text = "";
     let shaded = false;
-    let bright = -1;
+    let lastBrightColumn = -1;
     for (const [, codes, chunk] of line.matchAll(/\u001b\[([0-9;:]*)m|([^\u001b]+)/g)) {
       if (chunk === undefined) {
         style(codes.split(";"));
         continue;
       }
       if (background) shaded = true;
-      if (!dim && chunk.trimEnd()) bright = text.length + chunk.trimEnd().length - 1;
+      if (!dim && chunk.trimEnd()) lastBrightColumn = text.length + chunk.trimEnd().length - 1;
       text += chunk;
     }
-    return { text: text.replace(/ /g, " ").trimEnd(), shaded, bright };
+    return { text: text.replace(/ /g, " ").trimEnd(), shaded, lastBrightColumn };
   });
 }
 
@@ -134,7 +134,7 @@ function shownPrompts(preview, kind) {
   const found = [];
   rows.forEach((first, start) => {
     const marker = markers.find(mark => first.text.startsWith(`${mark} `));
-    if (!marker || first.bright < marker.length || isComposer(rows, start, kind)) return;
+    if (!marker || first.lastBrightColumn < marker.length || isComposer(rows, start, kind)) return;
     let text = first.text.slice(marker.length).trim();
     let blanks = "";
     for (let next = start + 1; next < rows.length; next += 1) {
@@ -147,13 +147,13 @@ function shownPrompts(preview, kind) {
       if (!row.text.startsWith("  ") || RULE.test(row.text) || TOOL_ROW.test(row.text) || (first.shaded && !row.shaded)) break;
       const part = row.text.slice(2);
       // A row whose first word did not fit on the row above was wrapped there, not typed there.
-      const wrapped = !blanks && rows[next - 1].text.length + 1 + part.split(" ", 1)[0].length > width - 6;
+      const wrapped = !blanks && rows[next - 1].text.length + 1 + part.split(" ", 1)[0].length > width - WRAP_MARGIN;
       text += `${blanks}${wrapped ? " " : "\n"}${part}`;
       blanks = "";
     }
-    const menu = MENU_ITEM.test(text)
+    const looksLikeMenuChoice = MENU_ITEM.test(text)
       && [rows[start - 1], rows[start + 1]].some(row => MENU_SIBLING.test(row?.text ?? ""));
-    found.push({ line: start, text, menu });
+    found.push({ line: start, text, looksLikeMenuChoice });
   });
   return found;
 }
@@ -220,7 +220,7 @@ function place(shown, events) {
       k += 1;
     }
     const event = k < recorded.length && fits[i][k] && best[i][k] === best[i + 1][k + 1] + 1 ? recorded[k++] : null;
-    if (!event && rows[i].menu) continue;
+    if (!event && rows[i].looksLikeMenuChoice) continue;
     const { line, text } = rows[i];
     entries.push({ line, text: event?.text ?? text, timestamp: event?.timestamp ?? null });
   }
@@ -240,8 +240,9 @@ async function paneProcess(context, row, host) {
   const session = /** @type {string} */ (row.session);
   if (row.mux === "rex") {
     const target = rexTarget(session);
-    // A pid means something only on the machine the pane is on.
-    if (!target?.blockId || (target.host === null) !== (host === "local")) return null;
+    if (!target?.blockId) return null;
+    const localPane = target.host === null;
+    if (localPane !== (host === "local")) return null;
     const call = rexCall(context, target.host);
     const read = (/** @type {string} */ method) =>
       call(["block", "call", "-s", target.sessionId, "-b", /** @type {string} */ (target.blockId), method]);
@@ -266,9 +267,8 @@ async function paneProcess(context, row, host) {
 
 /** @param {unknown} text */
 function safeText(text) {
-  // `cleanCapture` leaves colour and style; bidirectional overrides would reorder the row drawn.
   return stripVTControlCharacters(cleanCapture(String(text)))
-    .replace(/[‪-‮⁦-⁩]/g, "")
+    .replace(BIDI_CONTROLS, "")
     .trim()
     .slice(0, MAX_TEXT);
 }

@@ -9,8 +9,8 @@ import { parseAnsi } from "./render-text.mjs";
  *
  * @typedef {import("../types.mjs").Context} Context
  * @typedef {Record<string, any>} Row
- * @typedef {{ line: number, text: string, timestamp: number | null }} PromptEntry
- *   `line` is the zero-based line of `PromptHistory.preview` the prompt starts on
+ * @typedef {import("./prompt-history.mjs").PromptEntry} PromptEntry
+ * @typedef {import("./prompt-history.mjs").PromptHistory} PromptHistory
  * @typedef {{ preview: string, entries: PromptEntry[] }} PromptHistory entries are newest first
  *
  * @typedef {object} PromptOverlay `state.prompts`

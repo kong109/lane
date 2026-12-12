@@ -155,9 +155,11 @@ function csi(s, final) {
   return keyToken(finalByte === "Z" ? name : withModifiers(name, mod), whole);
 }
 
+const KEYPAD_ENTER = "57414";
+const KEY_RELEASE = "3";
+const SHIFT_ALT_CTRL = 7;
+
 /**
- * An extended key report, read only for Enter and keypad Enter; other keys are dropped, as are
- * releases and modifiers beyond Shift, Alt and Ctrl.
  * @param {string | undefined} code
  * @param {string | undefined} param modifier, then optionally `:event-type`
  * @param {string} raw
@@ -167,7 +169,7 @@ function enter(code, param, raw) {
   const [mod, type] = (param ?? "").split(":");
   // Caps Lock (64) and Num Lock (128) do not change what the key means.
   const bits = (Number(mod || 1) - 1) & ~(64 | 128);
-  if ((code !== "13" && code !== "57414") || type === "3" || bits < 0 || bits > 7) return { length: raw.length };
+  if ((code !== "13" && code !== KEYPAD_ENTER) || type === KEY_RELEASE || bits < 0 || bits > SHIFT_ALT_CTRL) return { length: raw.length };
   return keyToken(withModifiers("Enter", String(bits + 1)), raw);
 }
 

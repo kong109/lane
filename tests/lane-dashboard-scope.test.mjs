@@ -123,16 +123,16 @@ test("lists each pane once, in session, window and pane order, and drops a title
   expect(listing.epoch).toBe(EPOCH);
   expect(listing.panes).toEqual([
     {
-      paneId: "%0", windowId: "@0", sessionIds: ["$0"], sessionNames: ["session $0"], windowName: "tab @0", order: 0, dead: false, tty: "pts/0", command: "bash",
+      paneId: "%0", windowId: "@0", sessions: [{ id: "$0", name: "session $0" }], windowName: "tab @0", order: 0, dead: false, tty: "pts/0", command: "bash",
       cwd: "/work", activeAt: "2026-06-02T23:59:00.000Z", title: "",
     },
     {
-      paneId: "%1", windowId: "@1", sessionIds: ["$0", "$1"], sessionNames: ["session $0", "session $1"],
+      paneId: "%1", windowId: "@1", sessions: [{ id: "$0", name: "session $0" }, { id: "$1", name: "session $1" }],
       windowName: "tab @1", order: 1, dead: false, tty: "pts/1", command: "claude",
       cwd: "/work/app", activeAt: "2026-06-02T23:59:00.000Z", title: "Fix\tlogin",
     },
     {
-      paneId: "%2", windowId: "@2", sessionIds: ["$1"], sessionNames: ["session $1"], windowName: "tab @2", order: 2, dead: true, tty: "pts/2", command: "vim",
+      paneId: "%2", windowId: "@2", sessions: [{ id: "$1", name: "session $1" }], windowName: "tab @2", order: 2, dead: true, tty: "pts/2", command: "vim",
       cwd: null, activeAt: "2026-06-02T23:59:00.000Z", title: "",
     },
   ]);

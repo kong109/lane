@@ -6,8 +6,8 @@ import { tmuxCall, tmuxTarget } from "./data-tmux.mjs";
  * @typedef {import("../types.mjs").Context} Context
  * @typedef {import("../types.mjs").LaneDriver} LaneDriver
  * @typedef {import("./actions-lifecycle.mjs").Row} Row
- * @typedef {{ line: number, text: string, timestamp: number | null }} PromptEntry
- *   `line` is the zero-based row of `PromptHistory.preview` where the prompt starts.
+ * @typedef {import("./prompt-history.mjs").PromptEntry} PromptEntry
+ * @typedef {import("./prompt-history.mjs").PromptHistory} PromptHistory
  * @typedef {{ preview: string, entries: PromptEntry[] }} PromptHistory
  * @typedef {(context: Context, row: Row) => Promise<string>} CapturePromptPane
  */

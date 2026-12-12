@@ -508,7 +508,7 @@ async function currentScope(context, rex, tmux) {
   const tuiosSession = context.env?.TUIOS_SESSION?.trim();
   const tuios = tuiosSession ? await import("../drivers/tuios.mjs") : null;
   const ownPane = context.env?.TMUX_PANE?.trim();
-  const tmuxSessions = tmux?.listing.panes.find(pane => pane.paneId === ownPane)?.sessionIds ?? [];
+  const tmuxSessions = tmux?.listing.panes.find(pane => pane.paneId === ownPane)?.sessions.map(({ id }) => id) ?? [];
   return (mux, session) => {
     try {
       if (mux === "rex" && rexSession) {
@@ -520,7 +520,7 @@ async function currentScope(context, rex, tmux) {
         return ref.host === null && ref.workspaceId === workspace;
       }
       if (mux === "tmux" && tmuxSessions.length) {
-        return tmux.module.panesOf(tmux.listing, session).some(pane => pane.sessionIds.some(id => tmuxSessions.includes(id)));
+        return tmux.module.panesOf(tmux.listing, session).some(pane => pane.sessions.some(({ id }) => tmuxSessions.includes(id)));
       }
       if (mux === "tuios" && tuios) {
         const ref = tuios.decodeRef(session);

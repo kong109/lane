@@ -8,8 +8,7 @@ import { knownKind } from "./data-rex.mjs";
  * @typedef {{
  *   paneId: string,
  *   windowId: string,
- *   sessionIds: string[],
- *   sessionNames: string[],
+ *   sessions: Array<{ id: string, name: string }>,
  *   windowName: string,
  *   order: number,
  *   dead: boolean,
@@ -18,8 +17,7 @@ import { knownKind } from "./data-rex.mjs";
  *   cwd: string | null,
  *   activeAt: string | null,
  *   title: string,
- * }} TmuxPane one pane, with its position among every pane of the server; a window linked into several
- *   sessions lists each of them, `sessionNames` in step with `sessionIds`
+ * }} TmuxPane a pane can belong to several sessions through linked windows
  * @typedef {{ epoch: string | null, panes: TmuxPane[] }} TmuxListing `epoch` names the running server
  * @typedef {TmuxPane & {
  *   session: string,
@@ -87,16 +85,15 @@ export async function listPanes(call) {
     epoch ??= token;
     const known = panes.get(paneId);
     if (known) {
-      if (!known.sessionIds.includes(sessionId)) {
-        known.sessionIds.push(sessionId);
-        known.sessionNames.push(sessionName);
+      if (!known.sessions.some(({ id }) => id === sessionId)) {
+        known.sessions.push({ id: sessionId, name: sessionName });
       }
       continue;
     }
     const title = rest.join("\t");
     const activeSecs = Number(activity);
     panes.set(paneId, {
-      paneId, windowId, sessionIds: [sessionId], sessionNames: [sessionName], windowName, order: panes.size,
+      paneId, windowId, sessions: [{ id: sessionId, name: sessionName }], windowName, order: panes.size,
       dead: dead === "1",
       tty: tty.replace(/^\/dev\//, ""), command, cwd: cwd || null,
       activeAt: activeSecs > 0 ? new Date(activeSecs * 1000).toISOString() : null,
@@ -127,7 +124,7 @@ export function tmuxTarget(session) {
  */
 export function covers(target, pane, epoch) {
   if (!target || target.epoch !== epoch) return false;
-  if (target.scope === "session") return pane.sessionIds.includes(target.targetId);
+  if (target.scope === "session") return pane.sessions.some(({ id }) => id === target.targetId);
   return target.scope === "window" ? pane.windowId === target.targetId : pane.paneId === target.paneId;
 }
 
@@ -155,8 +152,8 @@ export function namesOf(listing, session) {
   if (!target || target.epoch !== listing.epoch) return undefined;
   const pane = listing.panes.find((listed) => listed.paneId === target.paneId);
   if (!pane) return undefined;
-  const linked = target.scope === "session" ? pane.sessionIds.indexOf(target.targetId) : -1;
-  return { sessionName: pane.sessionNames[Math.max(linked, 0)], tabName: pane.windowName };
+  const linked = target.scope === "session" ? pane.sessions.find(({ id }) => id === target.targetId) : null;
+  return { sessionName: (linked ?? pane.sessions[0]).name, tabName: pane.windowName };
 }
 
 /**
