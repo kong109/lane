@@ -265,8 +265,50 @@ async function sendPrompt(context, mux, row, text) {
 }
 
 /**
- * End the row's agent by closing its pane. On Rex only the agent's block
- * closes, so the rest of its tab stays.
+ * Narrow a reference to the one pane its agent runs in. A string that is not a
+ * reference of the driver's own passes through for the driver to judge.
+ *
+ * @param {LaneDriver} driver
+ * @param {string} session
+ * @returns {Promise<string>}
+ */
+async function agentPaneRef(driver, session) {
+  const fail = () => new Error("Cannot kill the agent: its reference does not name one pane");
+  if (driver.id === "rex") {
+    if (!isRexRef(session)) return session;
+    const target = blockOnlyRef(session);
+    if (!target.narrowed) throw fail();
+    return target.session;
+  }
+  if (driver.id === "tmux") return paneOnlyRef(session).session;
+  if (driver.id === "herdr") {
+    const { decodeRef, encodeRef } = await import("../drivers/herdr.mjs");
+    let ref;
+    try {
+      ref = decodeRef(session);
+    } catch {
+      return session;
+    }
+    if (!ref.paneId) throw fail();
+    return encodeRef({ ...ref, kind: "pane" });
+  }
+  if (driver.id === "tuios") {
+    const { decodeRef, encodeRef } = await import("../drivers/tuios.mjs");
+    let ref;
+    try {
+      ref = decodeRef(session);
+    } catch {
+      return session;
+    }
+    if (!ref.windowId) throw fail();
+    return encodeRef({ ...ref, kind: "pane", paneIds: undefined });
+  }
+  return session;
+}
+
+/**
+ * End the row's agent by closing its pane, so the rest of its tab, window or
+ * workspace stays.
  *
  * @param {Context} context
  * @param {string | null | undefined} mux
@@ -275,12 +317,11 @@ async function sendPrompt(context, mux, row, text) {
  */
 async function kill(context, mux, row) {
   const { driver, session } = await livePane(await driverOf(context, mux, row), row);
-  const target = driver.id === "rex" ? blockOnlyRef(session)
-    : driver.id === "tmux" ? paneOnlyRef(session) : { session };
-  if (await driver.isCurrent(target.session)) {
+  const target = await agentPaneRef(driver, session);
+  if (await driver.isCurrent(target)) {
     throw new Error("Cannot kill the pane this dashboard runs in");
   }
-  await driver.close(target.session);
+  await driver.close(target);
   return `Killed the agent in '${labelOf(row)}'`;
 }
 

@@ -7,8 +7,10 @@ import { delimiter, dirname, join } from "node:path";
 import { defaultContext } from "../scripts/lib/context.mjs";
 import { act, capture, cleanCapture, GUIDE_URL, inputFor } from "../scripts/lib/dashboard/actions.mjs";
 import { pickApp, REFUSED_MESSAGE } from "../scripts/lib/dashboard/actions-rex.mjs";
+import * as herdrRefs from "../scripts/lib/drivers/herdr.mjs";
 import { decodeRef, encodeRef } from "../scripts/lib/drivers/rex.mjs";
 import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import * as tuiosRefs from "../scripts/lib/drivers/tuios.mjs";
 import { projectOf, readLane, writeLane, writePointer } from "../scripts/lib/lanes.mjs";
 
 const GIT_ENV = {
@@ -574,6 +576,58 @@ describe("kill", () => {
     expect(await driver.alive(ref)).toBe(false);
     await expect(act(ctx, "tmux", "kill", row)).rejects.toThrow("is gone");
   });
+
+  function refDriver(id) {
+    const checked = [];
+    const closed = [];
+    const driver = {
+      id,
+      alive: async () => true,
+      isCurrent: async (session) => (checked.push(session), false),
+      close: async (session) => closed.push(session),
+    };
+    return { ctx: { driverFor: async () => driver }, checked, closed };
+  }
+
+  const herdrRef = (kind, paneId) =>
+    herdrRefs.encodeRef({ v: 1, kind, host: null, workspaceId: "w1", tabId: "w1:t1", paneId });
+  const tuiosRef = (kind, windowId) =>
+    tuiosRefs.encodeRef({
+      v: 1, kind, host: null, session: "work", windowId, workspace: 2, paneIds: ["agent-win", "other-win"],
+    });
+
+  for (const kind of ["window", "session"]) {
+    test(`closes only the agent's pane of a herdr ${kind} ref`, async () => {
+      const { ctx, checked, closed } = refDriver("herdr");
+      await act(ctx, "herdr", "kill", rowOf({ mux: "herdr", session: herdrRef(kind, "w1:p1") }));
+      expect(checked).toEqual(closed);
+      expect(closed).toHaveLength(1);
+      expect(herdrRefs.decodeRef(closed[0])).toMatchObject({ kind: "pane", workspaceId: "w1", paneId: "w1:p1" });
+    });
+
+    test(`closes only the agent's window of a tuios ${kind} ref`, async () => {
+      const { ctx, checked, closed } = refDriver("tuios");
+      await act(ctx, "tuios", "kill", rowOf({ mux: "tuios", session: tuiosRef(kind, "agent-win") }));
+      expect(checked).toEqual(closed);
+      expect(closed).toHaveLength(1);
+      const target = tuiosRefs.decodeRef(closed[0]);
+      expect(target).toMatchObject({ kind: "pane", session: "work", windowId: "agent-win" });
+      expect(target.paneIds).toBeUndefined();
+    });
+  }
+
+  for (const [mux, session] of [
+    ["herdr", herdrRef("window", null)],
+    ["tuios", tuiosRef("session", null)],
+    ["rex", encodeRef({ v: 1, kind: "window", host: null, sessionId: "session:work", windowId: "window:1", blockId: null })],
+  ]) {
+    test(`refuses a ${mux} ref that names no pane`, async () => {
+      const { ctx, checked, closed } = refDriver(mux);
+      await expect(act(ctx, mux, "kill", rowOf({ mux, session }))).rejects.toThrow("does not name one pane");
+      expect(checked).toEqual([]);
+      expect(closed).toEqual([]);
+    });
+  }
 });
 
 describe("remove", () => {
