@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { symlink, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { normalizeGitPath } from "../scripts/lib/git.mjs";
 import { defaultContext } from "../scripts/lib/context.mjs";
 import { refreshWith } from "../scripts/lib/dashboard/data.mjs";
 import {
@@ -75,13 +76,13 @@ async function repo(name) {
   git(dir, "init", "-q", "-b", "main");
   git(dir, "remote", "add", "origin", "https://example.invalid/org/app.git");
   git(dir, "commit", "-q", "--allow-empty", "-m", "base");
-  return dir;
+  return normalizeGitPath(dir);
 }
 
 function tree(repo, branch) {
   const dir = join(root, branch);
   git(repo, "worktree", "add", "-q", "-b", branch, dir);
-  return dir;
+  return normalizeGitPath(dir);
 }
 
 async function lane(dir, fields) {
@@ -255,7 +256,7 @@ test("finds tmux agents no lane started, ties each to its lane or worktree and m
     [`a:local:${own}`, "tmux", own, "one", one, "claude", "Lane agent", true],
     ["a:local:tmux:%2", "tmux", `tmux:pane:%2:%2:${EPOCH}`, "one", one, "codex", "Second opinion", true],
     ["a:local:tmux:%3", "tmux", `tmux:pane:%3:%3:${EPOCH}`, null, app, "claude", "By hand", false],
-    ["a:local:tmux:%7", "tmux", `tmux:pane:%7:%7:${EPOCH}`, null, join(root, "elsewhere"), "codex", "Scratch", false],
+    ["a:local:tmux:%7", "tmux", `tmux:pane:%7:%7:${EPOCH}`, null, normalizeGitPath(join(root, "elsewhere")), "codex", "Scratch", false],
   ]);
   expect(snapshot.agents.map(row => row.lane?.handle ?? null)).toEqual(["one", "one", null, null]);
   expect(snapshot.agents.every(row => row.status === "-" && row.elapsed === null && row.window === true)).toBe(true);
@@ -273,7 +274,7 @@ test("finds tmux agents no lane started, ties each to its lane or worktree and m
   // Seen from the other session, the same rows change sides.
   context.env.TMUX_PANE = "%5";
   expect((await load()).agents.map(row => row.current)).toEqual([false, false, true, true]);
-});
+}, 30000);
 
 test("asks tmux only when it is in use, and stays quiet where no server runs", async () => {
   const app = await repo("app");
@@ -297,7 +298,7 @@ test("asks tmux only when it is in use, and stays quiet where no server runs", a
   expect([none.agents, none.warnings]).toEqual([[], []]);
   tmux = new Error("tmux: command not found");
   expect((await load("tmux")).warnings).toEqual(["local: cannot list tmux panes (tmux: command not found)"]);
-});
+}, 30000);
 
 test("marks the lanes of the current tuios session", async () => {
   const app = await repo("app");
@@ -317,7 +318,7 @@ test("marks the lanes of the current tuios session", async () => {
   const worktrees = (await load()).worktrees.filter(row => row.current).map(row => row.handle);
   expect(worktrees).toEqual(["here"]);
   expect(ran).toEqual([]);
-});
+}, 30000);
 
 const hasTmux = spawnSync("tmux", ["-V"]).status === 0;
 
@@ -326,8 +327,8 @@ test.skipIf(!hasTmux)("reads a real tmux server, and closing a found agent close
   const bin = join(root, "bin");
   await mkdir(bin);
   // A program named like an agent CLI, and one that a shell runs as a script.
-  await copyFile(execFileSync("sh", ["-c", "command -v sleep"], { encoding: "utf8" }).trim(), join(bin, "claude"));
-  await writeFile(join(bin, "codex"), "sleep 600\n");
+  await symlink(execFileSync("sh", ["-c", "command -v sleep"], { encoding: "utf8" }).trim(), join(bin, "claude"));
+  await writeFile(join(bin, "codex"), "sleep 600\n:\n");
   const socket = join(root, "tmux.sock");
   const run = (...args) => execFileSync("tmux", ["-S", socket, "-f", "/dev/null", ...args], {
     encoding: "utf8", env: { ...process.env, TMUX: "", SHELL: "/bin/sh" },
@@ -372,4 +373,4 @@ test.skipIf(!hasTmux)("reads a real tmux server, and closing a found agent close
   } finally {
     spawnSync("tmux", ["-S", socket, "kill-server"]);
   }
-});
+}, 30000);

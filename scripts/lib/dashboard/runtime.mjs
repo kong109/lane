@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { normalizeGitPath } from "../git.mjs";
 import { LaneError } from "../errors.mjs";
 import { projectOf } from "../lanes.mjs";
 import { loadSettings, saveSettings } from "./settings.mjs";
@@ -99,7 +100,10 @@ const plain = (text) =>
 const labelOf = (row) => row.handle ?? row.branch ?? row.path;
 
 /** @param {string} path */
-const trimSlash = (path) => path.replace(/[\\/]+$/, "");
+function localPathKey(path) {
+  const normalized = normalizeGitPath(path);
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
 
 /**
  * Add the rows of hosts a partial snapshot has not reached yet, so those rows stay on screen until
@@ -604,7 +608,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     ]);
     if (!root) return say("--diff needs a git worktree, and this directory is not in one");
     const project = await call(() => projectOf(context.local, root)).catch(() => basename(root));
-    cwdRoot = trimSlash(root);
+    cwdRoot = localPathKey(root);
     /** @type {Row} */
     const row = {
       id: STAND_IN, host: "local", project, handle: null, path: root, branch: branch || null,
@@ -620,7 +624,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
   function adoptCwdRow() {
     if (!cwdRoot || diffTarget?.row.id !== STAND_IN || !state.snapshot) return;
     /** @param {Row} row */
-    const here = (row) => row.host === "local" && trimSlash(row.path) === cwdRoot;
+    const here = (row) => row.host === "local" && localPathKey(row.path) === cwdRoot;
     const row = state.snapshot.agents.find(here) ?? state.snapshot.worktrees.find(here);
     if (!row) return;
     diffTarget = { row, base: baseFor(row) };
