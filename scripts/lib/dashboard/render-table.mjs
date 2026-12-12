@@ -1,3 +1,4 @@
+import { agentIconSpans } from "./agent-icon.mjs";
 import {
   agentName,
   agentSummarySpans,
@@ -44,7 +45,7 @@ const GUTTER = 2;
 const SPACING = 1;
 const AGENT_NAME_MAX = 25;
 
-const DEFAULT_AGENT_COLUMNS = ["number", "project", "worktree", "session", "tab", "machine", "git", "pr", "status", "time", "title"];
+const DEFAULT_AGENT_COLUMNS = ["number", "agent", "project", "worktree", "session", "tab", "machine", "git", "pr", "status", "time", "title"];
 const DEFAULT_WORKTREE_COLUMNS = ["number", "project", "worktree", "machine", "git", "pr", "mux", "age", "agent"];
 
 /** Columns give up width in this order when the table is too narrow. */
@@ -124,6 +125,7 @@ function nameColumn(header, field) {
 /** @type {Record<string, Column>} */
 const AGENT_COLUMNS = {
   ...SHARED_COLUMNS,
+  agent: { header: "Agent", fixed: 5, cell: (row, frame) => agentIconSpans(row.kind, frame) },
   worktree: {
     header: "Worktree",
     min: 8,

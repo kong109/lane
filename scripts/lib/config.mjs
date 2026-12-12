@@ -72,7 +72,7 @@ const AMBIGUOUS_CTRL_LETTERS = new Set(["h", "i", "j", "m"]);
  */
 export const DASHBOARD_DEFAULTS = Object.freeze({
   sort_mode: "priority",
-  agent_columns: Object.freeze(["number", "project", "worktree", "session", "tab", "machine", "git", "pr", "status", "time", "title"]),
+  agent_columns: Object.freeze(["number", "agent", "project", "worktree", "session", "tab", "machine", "git", "pr", "status", "time", "title"]),
   worktree_columns: Object.freeze(["number", "project", "worktree", "git", "pr", "mux", "age", "agent"]),
   layout: "stacked",
   preview_size: 60,
