@@ -76,7 +76,7 @@ import { removeLane } from "../teardown.mjs";
  */
 
 const KEEP_FILE = "lane-keep";
-const DEFAULT_MIN_AGE_SECS = 86_400;
+export const DEFAULT_MIN_AGE_SECS = 86_400;
 const GIT_ENV = Object.freeze({ GIT_TERMINAL_PROMPT: "0" });
 
 const UNLINK_IF_EXISTS_SCRIPT =

@@ -353,7 +353,7 @@ function formatLocalDisplayPath(cwd, worktreePath) {
  * @param {Lane | null} lane
  * @returns {string[]}
  */
-function sessionRefsFor(lane) {
+export function sessionRefsFor(lane) {
   if (!lane || lane.headless) return [];
   /** @type {string[]} */
   const refs = [];
