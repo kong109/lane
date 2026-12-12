@@ -23,7 +23,6 @@ import {
 } from "../scripts/lib/drivers/herdr.mjs";
 import { loadDriver } from "../scripts/lib/drivers/index.mjs";
 import { LaneError } from "../scripts/lib/errors.mjs";
-import { writeExecutableFixture } from "./helpers/executable-fixture.mjs";
 
 /**
  * @param {string} startSentinel
@@ -350,10 +349,11 @@ describe("Herdr driver pure helpers & contract shape", () => {
       await writeFile(join(provisionedState, "herdr", "client", "endpoints.json"), "[]", "utf8");
       await mkdir(isolatedState, { recursive: true });
 
-      const fakeHerdrPath = await writeExecutableFixture(
-        tmpRoot,
-        "fake-herdr",
+      const fakeHerdrPath = join(tmpRoot, "fake-herdr.mjs");
+      await writeFile(
+        fakeHerdrPath,
         [
+          `#!${process.execPath}`,
           'import { appendFileSync } from "node:fs";',
           `const logPath = ${JSON.stringify(logFile)};`,
           'appendFileSync(logPath, JSON.stringify({ args: process.argv.slice(2), xdg: process.env.XDG_STATE_HOME ?? null }) + "\\n");',
@@ -363,7 +363,9 @@ describe("Herdr driver pure helpers & contract shape", () => {
           '  process.stdout.write(JSON.stringify({ server: { running: true, compatible: true } }));',
           '}',
         ].join("\n"),
+        "utf8",
       );
+      await chmod(fakeHerdrPath, 0o755);
 
       const isolatedDriver = createDriver({
         herdrBin: fakeHerdrPath,
@@ -633,9 +635,7 @@ describe("Herdr driver local exec & put behavior", () => {
       await chmod(src, 0o755);
       await driver.put(null, src, dst);
       expect(await readFile(dst, "utf8")).toBe("v1\n");
-      const sourceMode = (await stat(src)).mode & 0o777;
-      expect(sourceMode).toBe(process.platform === "win32" ? 0o666 : 0o755);
-      expect((await stat(dst)).mode & 0o777).toBe(sourceMode);
+      expect((await stat(dst)).mode & 0o777).toBe(0o755);
 
       await link(dst, hardlink);
       await writeFile(src, "v2\n", "utf8");
@@ -2228,35 +2228,20 @@ describe("Herdr driver remote exec & remote put via reusable helper pane", () =>
 
   test("worker transfers oversized requests, spilled output, and atomic puts end-to-end", async () => {
     const tmp = await mkdtemp(join(tmpdir(), "herdr-worker-e2e-"));
-    const node = Bun.which("node");
-    expect(node).not.toBeNull();
     let workerChild = null;
-    let workerClosed = Promise.resolve();
-    let workerError = null;
-    let workerStderr = "";
     let truncateNextPut = false;
     let outputBuf = "";
-    const workerOutput = new EventEmitter();
+    /** @type {Array<{ match: string, resolve: (text: string) => void }>} */
+    const waiters = [];
 
-    function waitForOutput(match) {
-      return new Promise((resolve, reject) => {
-        const finish = (error) => {
-          clearTimeout(timeout);
-          workerOutput.off("change", check);
-          if (error) reject(error);
-          else resolve(outputBuf);
-        };
-        const check = () => {
-          if (outputBuf.includes(match)) finish();
-          else if (workerError) finish(workerError);
-        };
-        const timeout = setTimeout(() => {
-          finish(new Error(`Fixture worker did not produce ${match}. Stderr: ${workerStderr}`));
-        }, 8_000);
-        workerOutput.on("change", check);
-        check();
-      });
-    }
+    const notifyWaiters = () => {
+      for (let i = waiters.length - 1; i >= 0; i -= 1) {
+        if (outputBuf.includes(waiters[i].match)) {
+          const w = waiters.splice(i, 1)[0];
+          w.resolve(outputBuf);
+        }
+      }
+    };
 
     try {
       const { transport } = createFakeTransport(async (args) => {
@@ -2271,10 +2256,8 @@ describe("Herdr driver remote exec & remote put via reusable helper pane", () =>
         if (sub[0] === "tab" && sub[1] === "create") {
           const envFlags = extractEnvFlags(sub);
           for (const value of Object.values(envFlags)) expect(value.length).toBeLessThan(8191);
-          workerError = null;
-          workerStderr = "";
           workerChild = spawn(
-            node,
+            process.execPath,
             [
               "-e",
               "Function(String.fromCharCode(114,101,113,117,105,114,101),Buffer.from(process.env.LANE_HERDR_S,process.env.LANE_HERDR_E).toString())(require)",
@@ -2287,21 +2270,7 @@ describe("Herdr driver remote exec & remote put via reusable helper pane", () =>
           workerChild.stdout.setEncoding("utf8");
           workerChild.stdout.on("data", (chunk) => {
             outputBuf += chunk;
-            workerOutput.emit("change");
-          });
-          workerChild.stderr.setEncoding("utf8");
-          workerChild.stderr.on("data", (chunk) => { workerStderr += chunk; });
-          const failWorker = (error) => {
-            workerError = error;
-            workerOutput.emit("change");
-          };
-          workerChild.on("error", failWorker);
-          workerChild.stdin.on("error", failWorker);
-          workerClosed = new Promise((resolve) => {
-            workerChild.once("close", (code, signal) => {
-              failWorker(new Error(`Fixture worker closed (${signal ?? code}). Stderr: ${workerStderr}`));
-              resolve();
-            });
+            notifyWaiters();
           });
           return {
             stdout: JSON.stringify({ result: { tab: { tab_id: "tab-e2e" }, root_pane: { pane_id: "pane-e2e" } } }),
@@ -2327,7 +2296,13 @@ describe("Herdr driver remote exec & remote put via reusable helper pane", () =>
         if (sub[0] === "pane" && sub[1] === "wait-output") {
           const matchIdx = sub.indexOf("--match");
           const match = sub[matchIdx + 1];
-          const text = await waitForOutput(match);
+          const text = await new Promise((resolve) => {
+            if (outputBuf.includes(match)) {
+              resolve(outputBuf);
+            } else {
+              waiters.push({ match, resolve });
+            }
+          });
           return {
             stdout: JSON.stringify({
               result: { type: "output_matched", read: { text, truncated: false } },
@@ -2343,33 +2318,33 @@ describe("Herdr driver remote exec & remote put via reusable helper pane", () =>
       });
 
       const fakeProc = createFakeProc();
-      const driver = createDriver({ transport, env: {}, proc: fakeProc, execNodeBin: node });
+      const driver = createDriver({ transport, env: {}, proc: fakeProc, execNodeBin: process.execPath });
 
       const r1 = await driver.exec(
         "remote-e2e",
-        [node, "-e", 'process.stdout.write(process.env.K + ":" + (process.env.LANE_HERDR_P || "clean"))'],
+        [process.execPath, "-e", 'process.stdout.write(process.env.K + ":" + (process.env.LANE_HERDR_P || "clean"))'],
         { cwd: tmp, env: { K: "v1", PADDING: "x".repeat(19_000) } },
       );
       expect(r1).toEqual({ code: 0, stdout: "v1:clean", stderr: "" });
 
       const long = await driver.exec("remote-e2e", [
-        node, "-e", "process.stdout.write(String(process.argv.length))",
+        process.execPath, "-e", "process.stdout.write(String(process.argv.length))",
         ...Array.from({ length: process.platform === "win32" ? 30 : 200 }, () => "1234567890".repeat(58)),
       ]);
       expect(long.stdout).toBe(process.platform === "win32" ? "31" : "201");
 
       const r2 = await driver.exec(
         "remote-e2e",
-        [node, "-e", 'process.stdout.write("second-" + process.env.K2); process.stderr.write("e2"); process.exit(3)'],
+        [process.execPath, "-e", 'process.stdout.write("second-" + process.env.K2); process.stderr.write("e2"); process.exit(3)'],
         { cwd: tmp, env: { K2: "ok" } },
       );
       expect(r2).toEqual({ code: 3, stdout: "second-ok", stderr: "e2" });
 
       const eof = await driver.exec("remote-e2e", [
-        node, "-e", 'process.stdin.on("end", () => process.stdout.write("eof")); process.stdin.resume()',
+        process.execPath, "-e", 'process.stdin.on("end", () => process.stdout.write("eof")); process.stdin.resume()',
       ], { timeoutMs: 2_000 });
       expect(eof).toEqual({ code: 0, stdout: "eof", stderr: "" });
-      const timed = await driver.exec("remote-e2e", [node, "-e", "setInterval(() => {}, 1000)"], {
+      const timed = await driver.exec("remote-e2e", [process.execPath, "-e", "setInterval(() => {}, 1000)"], {
         timeoutMs: 100,
       });
       expect(timed.code).toBe(1);
@@ -2379,7 +2354,7 @@ describe("Herdr driver remote exec & remote put via reusable helper pane", () =>
       const bigStr = "A".repeat(45_000) + "TAIL";
       const rBig = await driver.exec(
         "remote-e2e",
-        [node, "-e", 'process.stdout.write("A".repeat(45000) + "TAIL")'],
+        [process.execPath, "-e", 'process.stdout.write("A".repeat(45000) + "TAIL")'],
         { cwd: tmp },
       );
       expect(rBig.code).toBe(0);
@@ -2407,7 +2382,6 @@ describe("Herdr driver remote exec & remote put via reusable helper pane", () =>
       try {
         workerChild?.kill("SIGKILL");
       } catch {}
-      await workerClosed;
       await rm(tmp, { recursive: true, force: true });
     }
   });

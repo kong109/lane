@@ -12,7 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, delimiter, dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { main, parseArgs } from "../scripts/lib/cli.mjs";
 import { command as teardownCommand } from "../scripts/lib/commands/_teardown.mjs";
@@ -23,7 +23,6 @@ import { EXIT, LaneError } from "../scripts/lib/errors.mjs";
 import {
   gitDir,
   localBranchExists,
-  normalizeGitPath,
   worktreeAdd,
   worktreeList,
 } from "../scripts/lib/git.mjs";
@@ -50,19 +49,12 @@ import {
   runDeferredTeardown,
 } from "../scripts/lib/teardown.mjs";
 import { preapprove } from "../scripts/lib/trust.mjs";
-import { writeExecutableFixture } from "./helpers/executable-fixture.mjs";
-import { withNativePublisherProfile } from "./helpers/windows-publisher-fixture.mjs";
+import { shellQuote } from "../scripts/lib/session.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
 /** @type {string[]} */
 const chmodRestorePaths = [];
-
-function trustFixtureTimeout(publishes) {
-  // A native Windows publisher took 17.7–18.1s in CI run 48898609502.
-  // Budget 25s per publish and 15s for Git, hooks and deferred teardown setup.
-  return process.platform === "win32" ? publishes * 25_000 + 15_000 : undefined;
-}
 
 async function makeTempDir(prefix = "lane-teardown-test-") {
   const dir = await mkdtemp(join(tmpdir(), prefix));
@@ -176,22 +168,15 @@ function cleanEnv(extra = {}) {
       typeof v === "string" &&
       !k.startsWith("LANE_") &&
       !k.startsWith("WORKREX_") &&
-      !/^PSModule(?:Path|AnalysisCachePath)$/i.test(k) &&
       k !== "XDG_CONFIG_HOME" &&
       k !== "XDG_STATE_HOME" &&
       k !== "CLAUDE_CONFIG_DIR" &&
-      k !== "CODEX_HOME" &&
-      k !== "GROK_HOME"
+      k !== "CODEX_HOME"
     ) {
       out[k] = v;
     }
   }
-  if (extra.HOME !== undefined) out.USERPROFILE = extra.HOME;
   return { ...out, ...extra };
-}
-
-function quoteHookArg(arg) {
-  return `'${arg.replaceAll("'", process.platform === "win32" ? "''" : "'\\''")}'`;
 }
 
 async function runGit(io, cwd, args) {
@@ -295,7 +280,6 @@ function makeTestContext({
     ...(ioFor ? { ioFor } : {}),
     ...(hostName ? { hostName } : {}),
   });
-  ctx.local = withNativePublisherProfile(ctx.local);
   return { ctx, streams };
 }
 
@@ -690,16 +674,6 @@ describe("removeLane: local teardown, call order, convergence, and safety", () =
     await writeLane(io, lane);
 
     const hookDumpPath = join(base, "hook-dump.json");
-    const hookScript = join(base, "dump-hook-env.cjs");
-    const hookRuntime = io.os === "windows" ? `& ${quoteHookArg(process.execPath)}` : "node";
-    await writeFile(hookScript, `
-require("node:fs").writeFileSync(process.argv[2], JSON.stringify({
-  cwd: process.cwd(),
-  handle: process.env.LANE_HANDLE,
-  wt: process.env.LANE_WORKTREE_PATH,
-  root: process.env.LANE_PROJECT_ROOT,
-}));
-`);
     const config = makeBaseConfig({
       agents: {
         "custom-muse": {
@@ -710,7 +684,9 @@ require("node:fs").writeFileSync(process.argv[2], JSON.stringify({
         },
       },
       hooks: {
-        pre_remove: [`${hookRuntime} ${quoteHookArg(hookScript)} ${quoteHookArg(hookDumpPath)}`],
+        pre_remove: [
+          `node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ cwd: process.cwd(), handle: process.env.LANE_HANDLE, wt: process.env.LANE_WORKTREE_PATH, root: process.env.LANE_PROJECT_ROOT }))' ${shellQuote(hookDumpPath)}`,
+        ],
       },
     });
 
@@ -764,7 +740,7 @@ require("node:fs").writeFileSync(process.argv[2], JSON.stringify({
     expect(await localBranchExists(io, repoDir, "feat-full")).toBe(false);
     expect((await worktreeList(io, repoDir)).length).toBe(1);
     expect(await listPointers(ctx)).toEqual([]);
-  }, trustFixtureTimeout(5));
+  });
 
   test("executes teardown in exact order: close -> hook -> forgetTrust -> rename aside -> prune -> branch -D -> removePointer -> delete trash", async () => {
     const base = await makeTempDir();
@@ -802,9 +778,7 @@ require("node:fs").writeFileSync(process.argv[2], JSON.stringify({
     await writeLane(io, lane);
 
     const hookMarker = join(base, "hook-ran");
-    const hook = io.os === "windows"
-      ? `[IO.File]::WriteAllText(${quoteHookArg(hookMarker)}, '')`
-      : `touch ${quoteHookArg(hookMarker)}`;
+    const hook = `touch ${shellQuote(hookMarker)}`;
     const config = makeBaseConfig({
       hooks: {
         pre_remove: [hook],
@@ -818,7 +792,7 @@ require("node:fs").writeFileSync(process.argv[2], JSON.stringify({
     const spyLocal = {
       ...baseCtx.ctx.local,
       async exec(argv, opts) {
-        if (argv.at(-1) === hook) {
+        if (argv[0] === "bash" && argv[2] === hook) {
           steps.push("pre_remove.hook");
         } else if (
           argv[1] === "-e" &&
@@ -865,7 +839,7 @@ require("node:fs").writeFileSync(process.argv[2], JSON.stringify({
       "git.branch.-D",
       "quarantine.delete",
     ]);
-  }, trustFixtureTimeout(2));
+  });
 
   test.each([
     ["windows", "local", "checked", "EBUSY", 2, true],
@@ -1153,9 +1127,9 @@ require("node:fs").writeFileSync(process.argv[2], JSON.stringify({
     const stateFile = join(base, "shim-state.json");
     await mkdir(shimDir, { recursive: true });
     await writeFile(stateFile, JSON.stringify({ removeCalls: 0 }));
-    const realGit = Bun.which("git");
-    expect(realGit).not.toBeNull();
-    await writeExecutableFixture(shimDir, "git", `
+    const realGit = (await io.exec(["which", "git"], {})).stdout.trim();
+    const shimPath = join(shimDir, "git");
+    await writeFile(shimPath, `#!/usr/bin/env node
 const fs = require("node:fs");
 const { spawnSync } = require("node:child_process");
 const args = process.argv.slice(2);
@@ -1171,9 +1145,9 @@ if (args.includes("worktree") && args.includes("remove")) {
 }
 const res = spawnSync(${JSON.stringify(realGit)}, args, { stdio: "inherit" });
 process.exit(res.status ?? 1);
-`);
+`, { mode: 0o755 });
     const driver = createTestDriver({
-      env: cleanEnv({ HOME: home, USERPROFILE: home, PATH: [shimDir, process.env.PATH].join(delimiter) }),
+      env: cleanEnv({ HOME: home, USERPROFILE: home, PATH: `${shimDir}:${process.env.PATH || ""}` }),
     });
     const config = makeBaseConfig({
       hosts: { remote: { os: "windows", projects, tuios: "remote" } },
@@ -1273,9 +1247,9 @@ process.exit(res.status ?? 1);
     const stateFile = join(base, "shim-state.json");
     await mkdir(shimDir, { recursive: true });
     await writeFile(stateFile, JSON.stringify({ removeCalls: 0, pruneCalls: 0 }));
-    const realGit = Bun.which("git");
-    expect(realGit).not.toBeNull();
-    await writeExecutableFixture(shimDir, "git", `
+    const realGit = (await io.exec(["which", "git"], {})).stdout.trim();
+    const shimPath = join(shimDir, "git");
+    await writeFile(shimPath, `#!/usr/bin/env node
 const fs = require("node:fs");
 const { spawnSync } = require("node:child_process");
 const args = process.argv.slice(2);
@@ -1298,9 +1272,9 @@ if (args.includes("worktree") && args.includes("prune")) {
 }
 const res = spawnSync(${JSON.stringify(realGit)}, args, { stdio: "inherit" });
 process.exit(res.status ?? 1);
-`);
+`, { mode: 0o755 });
     const driver = createTestDriver({
-      env: cleanEnv({ HOME: home, USERPROFILE: home, PATH: [shimDir, process.env.PATH].join(delimiter) }),
+      env: cleanEnv({ HOME: home, USERPROFILE: home, PATH: `${shimDir}:${process.env.PATH || ""}` }),
     });
     const config = makeBaseConfig({
       hosts: { remote: { os: "windows", projects, tuios: "remote" } },
@@ -1330,9 +1304,9 @@ process.exit(res.status ?? 1);
     const stateFile = join(base, "shim-state.json");
     await mkdir(shimDir, { recursive: true });
     await writeFile(stateFile, JSON.stringify({ removeCalls: 0, branchCalls: 0 }));
-    const realGit = Bun.which("git");
-    expect(realGit).not.toBeNull();
-    await writeExecutableFixture(shimDir, "git", `
+    const realGit = (await io.exec(["which", "git"], {})).stdout.trim();
+    const shimPath = join(shimDir, "git");
+    await writeFile(shimPath, `#!/usr/bin/env node
 const fs = require("node:fs");
 const { spawnSync } = require("node:child_process");
 const args = process.argv.slice(2);
@@ -1352,9 +1326,9 @@ if (args.includes("branch") && args.includes("-D")) {
 }
 const res = spawnSync(${JSON.stringify(realGit)}, args, { stdio: "inherit" });
 process.exit(res.status ?? 1);
-`);
+`, { mode: 0o755 });
     const driver = createTestDriver({
-      env: cleanEnv({ HOME: home, USERPROFILE: home, PATH: [shimDir, process.env.PATH].join(delimiter) }),
+      env: cleanEnv({ HOME: home, USERPROFILE: home, PATH: `${shimDir}:${process.env.PATH || ""}` }),
     });
     const config = makeBaseConfig({
       hosts: { remote: { os: "windows", projects, tuios: "remote" } },
@@ -1567,13 +1541,10 @@ process.exit(res.status ?? 1);
 
     await preapprove(io, { kind: "agy", repo: repoDir, worktree: wtPath, env: cleanEnv({ HOME: home }) });
     const hookFile = join(base, "plain-hook.txt");
-    const hook = io.os === "windows"
-      ? `[IO.File]::WriteAllText(${quoteHookArg(hookFile)}, $env:LANE_HANDLE)`
-      : `printf '%s' "$LANE_HANDLE" > ${quoteHookArg(hookFile)}`;
 
     const driver = createTestDriver();
     const config = makeBaseConfig({
-      hooks: { pre_remove: [hook] },
+      hooks: { pre_remove: [`printf '%s' "$LANE_HANDLE" > ${shellQuote(hookFile)}`] },
     });
     const { ctx } = makeTestContext({ cwd: repoDir, home, driver, config });
 
@@ -1587,7 +1558,7 @@ process.exit(res.status ?? 1);
     expect(await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")).not.toContain(JSON.stringify(wtPath).slice(1, -1));
     expect(existsSync(wtPath)).toBe(false);
     expect(await localBranchExists(io, repoDir, "plain-wt")).toBe(false);
-  }, trustFixtureTimeout(2));
+  });
 
   test("refuses main worktree, symlinks (with or without trailing slash), regular files, and plain directories", async () => {
     const base = await makeTempDir();
@@ -1612,8 +1583,7 @@ process.exit(res.status ?? 1);
         { hooks: false, keepBranch: true, checked: true },
       ),
     );
-    const gitRoot = await runGit(io, repoDir, ["rev-parse", "--show-toplevel"]);
-    expect(mainErr.message).toBe(`Refusing to clean up the main worktree at '${gitRoot}'`);
+    expect(mainErr.message).toBe(`Refusing to clean up the main worktree at '${repoDir}'`);
     expect(existsSync(repoDir)).toBe(true);
 
     await expectLaneError(() =>
@@ -1668,9 +1638,7 @@ process.exit(res.status ?? 1);
       headless: true,
     });
     const failCfg = makeBaseConfig({
-      hooks: { pre_remove: [io.os === "windows"
-        ? "[Console]::Error.WriteLine('hook-failed'); exit 1"
-        : "echo hook-failed >&2; exit 1"] },
+      hooks: { pre_remove: ["echo hook-failed >&2; exit 1"] },
     });
     const { ctx: failCtx } = makeTestContext({ cwd: repoDir, home, driver, config: failCfg });
     await writePointer(failCtx, failLane);
@@ -1695,7 +1663,7 @@ process.exit(res.status ?? 1);
     expect(existsSync(failWt)).toBe(false);
     expect(await localBranchExists(io, repoDir, "feat-fail-hook")).toBe(true);
     expect(await listPointers(failCtx)).toEqual([]);
-  }, trustFixtureTimeout(2));
+  });
 
   test("unchecked removal uses branch -d (refusing unmerged) and squashMerged: true uses -D", async () => {
     const base = await makeTempDir();
@@ -1736,7 +1704,7 @@ process.exit(res.status ?? 1);
 });
 
 describe("removeLane: remote lanes", () => {
-  test.each([["false", false], ["true", true]])("failed remote add rolls back in bounded exec calls (trusted worktree: %s)", async (_label, trusted) => {
+  test.each([false, true])("failed remote add rolls back in bounded exec calls (trusted worktree: %s)", async (trusted) => {
     const base = await makeTempDir();
     const home = join(base, "home");
     const projects = join(base, "projects & check's");
@@ -1757,20 +1725,11 @@ describe("removeLane: remote lanes", () => {
     const exec = driver.exec.bind(driver);
     let trips = 0;
     const commandLengths = [];
-    const publisherOutput = [];
-    const nativeProfile = process.env.USERPROFILE;
-    driver.exec = async (host, argv, opts) => {
+    driver.exec = (host, argv, opts) => {
       expect(host).toBe("remote");
       trips++;
-      const stagedOnWindows = io.os === "windows" && nativeProfile && argv[2]?.includes("createDecipheriv");
-      // The home probe uses the remote fixture. An encrypted payload starts PowerShell with the native profile.
-      const execOpts = stagedOnWindows
-        ? { ...opts, env: { ...opts?.env, USERPROFILE: nativeProfile } }
-        : opts;
-      commandLengths.push(buildExecLine("windows", argv, execOpts?.env).length);
-      const result = await exec(host, argv, execOpts);
-      if (stagedOnWindows && result.stdout.trim()) publisherOutput.push(result.stdout.trim());
-      return result;
+      commandLengths.push(buildExecLine("windows", argv, opts?.env).length);
+      return exec(host, argv, opts);
     };
     await removeLane(
       ctx,
@@ -1782,7 +1741,7 @@ describe("removeLane: remote lanes", () => {
     expect(await localBranchExists(io, repoDir, branch)).toBe(false);
     expect(await worktreeList(io, repoDir)).toHaveLength(1);
     if (trusted) {
-      expect(JSON.parse(await readFile(trustPath, "utf8")).projects, publisherOutput.join("\n")).toEqual({ [repoDir]: {} });
+      expect(JSON.parse(await readFile(trustPath, "utf8")).projects).toEqual({ [repoDir]: {} });
     } else {
       expect(existsSync(trustPath)).toBe(false);
     }
@@ -2602,12 +2561,9 @@ describe("deferred teardown (caller inside lane window and _teardown command)", 
 
     const recordFile1 = join(base, "recorded-1.json");
     const hookFile1 = join(base, "hook-1.txt");
-    const hook = io.os === "windows"
-      ? `[IO.File]::WriteAllText(${quoteHookArg(hookFile1)}, ('ran' + [char]10))`
-      : `echo ran > ${quoteHookArg(hookFile1)}`;
     const cfg1 = makeBaseConfig({
       layout: { mode: "session", defaultSession: "default-main" },
-      hooks: { pre_remove: [hook] },
+      hooks: { pre_remove: [`echo ran > ${shellQuote(hookFile1)}`] },
     });
     const { ctx: ctx1 } = makeTestContext({
       cwd: repoDir,
@@ -2718,7 +2674,7 @@ describe("deferred teardown (caller inside lane window and _teardown command)", 
     expect(await driver2.alive(extraA)).toBe(false);
     expect(existsSync(wt2)).toBe(false);
     expect(await localBranchExists(io, repoDir, "feat-self-extra")).toBe(false);
-  }, trustFixtureTimeout(2));
+  });
 
   test("deferred path aborts without spawning _teardown or closing current window when pre_remove hook fails", async () => {
     const base = await makeTempDir();
@@ -2820,15 +2776,13 @@ describe("deferred teardown (caller inside lane window and _teardown command)", 
     const identity = await captureWorktreeIdentity(io, wt, { repo: repoDir });
     const driver = createTestDriver();
     const { ctx: idCtx, streams: idStreams } = makeTestContext({ cwd: repoDir, home, driver });
-    const mismatch = io.os === "windows"
-      ? [`--admin-dir=${identity.adminDir}-different`]
-      : [`--device=${(identity.device ?? 0) + 1}`, `--inode=${(identity.inode ?? 0) + 999}`];
     const mismatchCode = await main(
       [
         "_teardown",
         `--worktree=${wt}`,
         `--repo=${repoDir}`,
-        ...mismatch,
+        `--device=${(identity.device ?? 0) + 1}`,
+        `--inode=${(identity.inode ?? 0) + 999}`,
         "--checked",
       ],
       idCtx,
@@ -3286,7 +3240,7 @@ describe("round 2 regression coverage", () => {
     expect(await main(fastArgv, ctx)).toBe(0);
     expect(await readFile(museTrustPath, "utf8")).not.toContain(JSON.stringify(wt).slice(1, -1));
     expect(existsSync(wt)).toBe(false);
-  }, trustFixtureTimeout(2));
+  });
 
   test("deferred teardown resolves relative target.worktree paths cleanly", async () => {
     const base = await makeTempDir();
@@ -3340,8 +3294,7 @@ describe("round 2 regression coverage", () => {
 
     const capturedArgv = JSON.parse(await waitForFile(recordFile));
     const wtFlag = capturedArgv.find((a) => a.startsWith("--worktree="));
-    const gitRoot = await runGit(io, wt, ["rev-parse", "--show-toplevel"]);
-    expect(wtFlag).toBe(`--worktree=${gitRoot}`);
+    expect(wtFlag).toBe(`--worktree=${wt}`);
 
     const fastArgv = capturedArgv.map((a) => (a.startsWith("--delay-ms=") ? "--delay-ms=0" : a));
     expect(await main(fastArgv, ctx)).toBe(0);
@@ -3359,13 +3312,8 @@ describe("round 2 regression coverage", () => {
     const originalIdentity = await captureWorktreeIdentity(io, wt, { repo: repoDir });
 
     const keptOld = join(base, "held-old-wt-inode");
-    if (io.os === "windows") {
-      // Keep the original Git admin record registered so Git assigns the replacement a different one.
-      await runGit(io, repoDir, ["worktree", "move", wt, keptOld]);
-    } else {
-      await rename(wt, keptOld);
-      await runGit(io, repoDir, ["worktree", "prune"]);
-    }
+    await rename(wt, keptOld);
+    await runGit(io, repoDir, ["worktree", "prune"]);
     await worktreeAdd(io, repoDir, { path: wt, branch: "feat-swap-new", base: "main", createBranch: true });
     const replacementIdentity = await captureWorktreeIdentity(io, wt, { repo: repoDir });
     expect(
@@ -3386,10 +3334,8 @@ describe("round 2 regression coverage", () => {
         `--worktree=${wt}`,
         `--repo=${repoDir}`,
         `--branch=feat-swap`,
-        ...(io.os === "windows" ? [] : [
-          `--device=${originalIdentity.device}`,
-          `--inode=${originalIdentity.inode}`,
-        ]),
+        `--device=${originalIdentity.device}`,
+        `--inode=${originalIdentity.inode}`,
         `--admin-dir=${originalIdentity.adminDir}`,
         `--common-dir=${originalIdentity.commonDir}`,
       ],
@@ -3449,14 +3395,14 @@ describe("round 2 regression coverage", () => {
         expectedIdentity: {
           device: (id.device ?? 0) + 1,
           inode: (id.inode ?? 0) + 1,
-          adminDir: io.os === "windows" ? `${id.adminDir}-different` : id.adminDir,
+          adminDir: id.adminDir,
           commonDir: id.commonDir,
         },
       }),
     );
     expect(await readFile(agyTrustPath, "utf8")).toContain(JSON.stringify(wt).slice(1, -1));
     expect(existsSync(wt)).toBe(true);
-  }, trustFixtureTimeout(2));
+  });
 
   test("remote keepBranch outside any local git repository throws a clear LaneError", async () => {
     const base = await makeTempDir();
@@ -3792,7 +3738,7 @@ describe("round 3 regression coverage", () => {
 
     const capturedArgv = JSON.parse(await waitForFile(recordFile));
     const wtFlag = capturedArgv.find((a) => a.startsWith("--worktree="));
-    expect(wtFlag).toBe(`--worktree=${normalizeGitPath(logicalWt)}`);
+    expect(wtFlag).toBe(`--worktree=${logicalWt}`);
 
     const fastArgv = capturedArgv.map((a) => (a.startsWith("--delay-ms=") ? "--delay-ms=0" : a));
     expect(await main(fastArgv, ctx)).toBe(0);
@@ -3804,7 +3750,7 @@ describe("round 3 regression coverage", () => {
     expect(museAfter).not.toContain(canonicalWt);
     expect(agyAfter).not.toContain(logicalWt);
     expect(agyAfter).not.toContain(canonicalWt);
-  }, trustFixtureTimeout(4));
+  });
 
   test("relative target.worktree traversing a symlink via '..' removes the OS-resolved worktree and leaves <cwd>/topic intact", async () => {
     const base = await makeTempDir();
@@ -3827,8 +3773,8 @@ describe("round 3 regression coverage", () => {
     const brokenLink = join(workspace, "dangling");
     await symlink(join(base, "missing-target"), brokenLink, "dir");
 
-    expect(resolveLocalWorktreePath(workspace, "link/../topic")).toBe(normalizeGitPath(realpathSync(intendedWt)));
-    expect(resolveLocalWorktreePath(workspace, "link/child")).toBe(normalizeGitPath(join(workspace, "link", "child")));
+    expect(resolveLocalWorktreePath(workspace, "link/../topic")).toBe(realpathSync(intendedWt));
+    expect(resolveLocalWorktreePath(workspace, "link/child")).toBe(join(workspace, "link", "child"));
     expect(() => resolveLocalWorktreePath(workspace, "dangling/../topic")).toThrow(LaneError);
 
     const driver = createTestDriver();
@@ -3962,5 +3908,5 @@ describe("round 3 regression coverage", () => {
     const fastArgv = capturedArgv.map((a) => (a.startsWith("--delay-ms=") ? "--delay-ms=0" : a));
     expect(await main(fastArgv, defCtx)).toBe(0);
     expect(JSON.parse(await readFile(defaultMuseTrust, "utf8")).projects[wtDef]).toBeUndefined();
-  }, trustFixtureTimeout(4));
+  });
 });

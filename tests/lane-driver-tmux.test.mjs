@@ -202,9 +202,7 @@ describe("tmux driver: exec and put", () => {
     const driver = createDriver();
     await driver.put(null, src, dst);
     expect(await readFile(dst, "utf8")).toBe("#!/bin/sh\necho v1\n");
-    const sourceMode = (await stat(src)).mode & 0o777;
-    expect(sourceMode).toBe(process.platform === "win32" ? 0o666 : 0o755);
-    expect((await stat(dst)).mode & 0o777).toBe(sourceMode);
+    expect((await stat(dst)).mode & 0o777).toBe(0o755);
 
     await writeFile(src, "#!/bin/sh\necho v2\n", "utf8");
     await driver.put(null, src, dst);

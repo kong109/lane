@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -207,15 +206,6 @@ async function writeEditorScript(dir, filename, body) {
   await writeFile(scriptPath, `#!/bin/sh\n${body}\n`, "utf8");
   await chmod(scriptPath, 0o755);
   return scriptPath;
-}
-
-async function writeNodeEditor(dir, name, body, executable = "node") {
-  const script = join(dir, `${name}.cjs`);
-  await writeFile(script, `const { writeFileSync } = require("node:fs");
-const args = process.argv.slice(2);
-${body}
-`);
-  return `${JSON.stringify(executable)} ${JSON.stringify(script)}`;
 }
 
 describe("briefFlags", () => {
@@ -469,18 +459,30 @@ describe("loadBrief and parseBriefDocument", () => {
     const dir = await makeTempDir();
     const recordFile = join(dir, "recorded-path.txt");
 
-    const editorScript = await writeNodeEditor(
+    const editorScript = await writeEditorScript(
       dir,
-      "editor",
-      `writeFileSync(${JSON.stringify(recordFile)}, args[0]);
-writeFileSync(args[0], "\\n---\\nsource: editor\\n---\\nFrom EDITOR script   \\n\\n");`,
+      "editor.sh",
+      `printf '%s' "$1" > "${recordFile}"
+cat <<'EOF' > "$1"
+
+---
+source: editor
+---
+From EDITOR script${"   "}
+
+EOF`,
     );
 
-    const visualScript = await writeNodeEditor(
+    const visualScript = await writeEditorScript(
       dir,
-      "visual",
-      `writeFileSync(${JSON.stringify(recordFile)}, args[0]);
-writeFileSync(args[0], "---\\nsource: visual\\n---\\nFrom VISUAL script\\n");`,
+      "visual.sh",
+      `printf '%s' "$1" > "${recordFile}"
+cat <<'EOF' > "$1"
+---
+source: visual
+---
+From VISUAL script
+EOF`,
     );
 
     const fromEditor = await loadBrief({
@@ -513,19 +515,16 @@ writeFileSync(args[0], "---\\nsource: visual\\n---\\nFrom VISUAL script\\n");`,
     });
     expect(blankVisualFallback?.frontmatter).toEqual({ source: "editor" });
 
-    const node = execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim();
-    const editorExecutable = join(dir, process.platform === "win32" ? "editor with spaces.exe" : "editor with spaces");
-    await copyFile(node, editorExecutable);
-    await chmod(editorExecutable, 0o755);
-    const argScript = await writeNodeEditor(
+    const argScript = await writeEditorScript(
       dir,
-      "with-args",
-      `writeFileSync(args[1], "arg=" + args[0] + "\\n");`,
-      editorExecutable,
+      "with args.sh",
+      `flag="$1"
+target="$2"
+printf 'arg=%s\n' "$flag" > "$target"`,
     );
     const withArgs = await loadBrief({
       editor: true,
-      env: { EDITOR: `${argScript} --custom` },
+      env: { EDITOR: `"${argScript}" --custom` },
     });
     expect(withArgs).toEqual({
       frontmatter: null,
@@ -537,11 +536,11 @@ writeFileSync(args[0], "---\\nsource: visual\\n---\\nFrom VISUAL script\\n");`,
     const dir = await makeTempDir();
     const recordFile = join(dir, "recorded-path.txt");
 
-    const emptyScript = await writeNodeEditor(
+    const emptyScript = await writeEditorScript(
       dir,
-      "empty",
-      `writeFileSync(${JSON.stringify(recordFile)}, args[0]);
-writeFileSync(args[0], "   \\n\\t\\n");`,
+      "empty.sh",
+      `printf '%s' "$1" > "${recordFile}"
+printf '   \n\t\n' > "$1"`,
     );
     await expectLaneErrorAsync(
       loadBrief({ editor: true, env: { EDITOR: emptyScript } }),
@@ -551,11 +550,11 @@ writeFileSync(args[0], "   \\n\\t\\n");`,
     const emptyTmpPath = await readFile(recordFile, "utf8");
     expect(existsSync(emptyTmpPath)).toBe(false);
 
-    const failingScript = await writeNodeEditor(
+    const failingScript = await writeEditorScript(
       dir,
-      "fail",
-      `writeFileSync(${JSON.stringify(recordFile)}, args[0]);
-process.exitCode = 3;`,
+      "fail.sh",
+      `printf '%s' "$1" > "${recordFile}"
+exit 3`,
     );
     await expectLaneErrorAsync(
       loadBrief({ editor: true, env: { EDITOR: failingScript } }),
@@ -568,10 +567,10 @@ process.exitCode = 3;`,
 
   test("falls back from stale VISUAL to EDITOR, then to platform fallback on PATH, and errors when no editor exists", async () => {
     const dir = await makeTempDir();
-    const editorScript = await writeNodeEditor(
+    const editorScript = await writeEditorScript(
       dir,
-      "fallback-editor",
-      `writeFileSync(args[0], "from working editor\\n");`,
+      "fallback-editor.sh",
+      `printf 'from working editor\n' > "$1"`,
     );
 
     const fromFallbackEditor = await loadBrief({
@@ -588,29 +587,19 @@ process.exitCode = 3;`,
 
     const binDir = join(dir, "bin");
     await mkdir(binDir, { recursive: true });
-    const fallbackEnv = { PATH: binDir };
-    if (process.platform === "win32") {
-      const preload = join(dir, "editor-preload.cjs");
-      await writeFile(preload, `require("node:fs").writeFileSync(process.argv[1], "from path editor\\n");
-process.exit(0);
-`);
-      await copyFile(Bun.which("node"), join(binDir, "code.exe"));
-      fallbackEnv.NODE_OPTIONS = `--require "${preload.replaceAll("\\", "/")}"`;
-    } else {
-      await writeEditorScript(binDir, "nano", `printf 'from path editor\n' > "$1"`);
-    }
+    await writeEditorScript(binDir, "nano", `printf 'from path nano\n' > "$1"`);
 
     const fromPathFallback = await loadBrief({
       editor: true,
       env: {
         VISUAL: join(dir, "missing-visual"),
         EDITOR: "missing-editor-binary",
-        ...fallbackEnv,
+        PATH: binDir,
       },
     });
     expect(fromPathFallback).toEqual({
       frontmatter: null,
-      body: "from path editor",
+      body: "from path nano",
     });
 
     await expectLaneErrorAsync(
@@ -1220,20 +1209,20 @@ describe("placeBrief", () => {
     expect(mockReads).toEqual(["/tmp/repo\\dir/.git-dir /info/exclude"]);
     expect(mockPuts[1].hostPath).toBe("/tmp/repo\\dir/.git-dir /info/exclude");
 
-    const tempKeys = process.platform === "win32" ? ["TMP", "TEMP"] : ["TMPDIR"];
-    const tempValues = tempKeys.map((key) => [key, process.env[key]]);
+    const origTmpdir = process.env.TMPDIR;
     const missingTmp = join(repoDir, "nonexistent-tmpdir");
+    process.env.TMPDIR = missingTmp;
     try {
-      for (const key of tempKeys) process.env[key] = missingTmp;
       await expectLaneErrorAsync(
         placeBrief(mockIo, { workingDir: repoDir, text: "will fail staging" }),
         "error",
         /^Failed to stage temporary file/,
       );
     } finally {
-      for (const [key, value] of tempValues) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
+      if (origTmpdir === undefined) {
+        delete process.env.TMPDIR;
+      } else {
+        process.env.TMPDIR = origTmpdir;
       }
     }
   });
@@ -2583,7 +2572,7 @@ describe("startSession", () => {
       host: null,
       name: "grouped-fallback",
       cwd: dir,
-      worktree: process.platform === "win32" ? dir.replaceAll("\\", "/") : dir,
+      worktree: dir,
       launch,
       layout: makeLayout({
         mode: "session",

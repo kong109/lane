@@ -40,9 +40,8 @@ afterEach(async () => {
  * @param {string[]} args
  */
 function gitSync(cwd, args) {
-  return execFileSync("git", args, {
+  execFileSync("git", args, {
     cwd,
-    encoding: "utf8",
     env: {
       ...process.env,
       GIT_AUTHOR_NAME: "Test",
@@ -70,7 +69,7 @@ async function createRepo(root, name, remoteUrl = `https://github.com/acme/${nam
   if (remoteUrl) {
     gitSync(repoDir, ["remote", "add", "origin", remoteUrl]);
   }
-  return gitSync(repoDir, ["rev-parse", "--show-toplevel"]).trim();
+  return normalizeGitPath(await realpath(repoDir));
 }
 
 /**
@@ -140,9 +139,8 @@ function makeLane(fields) {
  * @param {Partial<Lane>} [extra]
  */
 async function addTrackedLane(ctx, repoDir, handle, branch = handle, extra = {}) {
-  const newPath = join(`${repoDir}__worktrees`, handle);
-  await worktreeAdd(ctx.local, repoDir, { path: newPath, branch, base: "main", createBranch: true });
-  const wtDir = gitSync(newPath, ["rev-parse", "--show-toplevel"]).trim();
+  const wtDir = normalizeGitPath(join(`${repoDir}__worktrees`, handle));
+  await worktreeAdd(ctx.local, repoDir, { path: wtDir, branch, base: "main", createBranch: true });
   const project = await projectOf(ctx.local, repoDir);
   const lane = makeLane({
     handle,
@@ -260,7 +258,7 @@ describe("lane rename", () => {
 
     const run = makeContext(root, nested);
     const code = await main(["rename", "moved-wt"], run.ctx);
-    expect(code, run.readStderr()).toBe(0);
+    expect(code).toBe(0);
 
     const newPath = normalizeGitPath(join(dirname(lane.worktree), "moved-wt"));
     expect(run.readStdout()).toBe("✓ Renamed worktree 'cur-wt' -> 'moved-wt'\n");

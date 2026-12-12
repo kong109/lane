@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { realpathSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,7 +13,6 @@ import {
   prForBranch,
   prHeadRef,
 } from "../scripts/lib/github.mjs";
-import { writeExecutableFixture } from "./helpers/executable-fixture.mjs";
 
 const EXPECTED_JSON_FIELDS =
   "number,state,headRefName,headRefOid,mergeCommit,isCrossRepository,baseRefName,isDraft,headRepositoryOwner,title,author";
@@ -63,7 +62,9 @@ async function createFakeGhEnv(spec) {
     "utf8",
   );
 
+  const ghPath = join(binDir, "gh");
   const script = [
+    `#!${process.execPath}`,
     'const fs = require("node:fs");',
     `const response = JSON.parse(fs.readFileSync(${JSON.stringify(responsePath)}, "utf8"));`,
     `fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ cwd: process.cwd(), argv: process.argv.slice(2) }) + "\\n");`,
@@ -72,7 +73,8 @@ async function createFakeGhEnv(spec) {
     "process.exit(response.code);",
     "",
   ].join("\n");
-  await writeExecutableFixture(binDir, "gh", script);
+  await writeFile(ghPath, script, "utf8");
+  await chmod(ghPath, 0o755);
 
   const ctx = defaultContext({
     cwd: repoDir,

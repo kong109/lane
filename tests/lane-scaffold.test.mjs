@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, relative, sep } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { loadCommands, main, parseArgs, UsageError } from "../scripts/lib/cli.mjs";
@@ -2127,13 +2127,8 @@ describe("7. Driver contract & test driver", () => {
   test("conformance on a remote host uses driver.exec for put readback and runs node rather than controller execPath", async () => {
     const remoteRoot = realpathSync(await makeTempDir("lane-conf-sim-remote-"));
     const virtualPrefix = "/sim-remote-fs";
-    let virtualTemp;
-    let actualTemp;
-    function mapToReal(value) {
-      return virtualTemp && (value === virtualTemp || value.startsWith(`${virtualTemp}/`))
-        ? join(actualTemp, value.slice(virtualTemp.length))
-        : value;
-    }
+    const mapToReal = (val) =>
+      val.startsWith(virtualPrefix) ? join(remoteRoot, val.slice(virtualPrefix.length)) : val;
 
     /** @type {Array<{ host: string | null, argv: string[] }>} */
     const execCalls = [];
@@ -2159,11 +2154,10 @@ describe("7. Driver contract & test driver", () => {
               },
             };
             const res = await raw.exec(host, mappedArgv, mappedOpts);
-            const setup = /^(linux|darwin|win32)\n([^\n]+)$/.exec(res.stdout);
-            if (!setup) return res;
-            actualTemp = setup[2];
-            virtualTemp = `${virtualPrefix}/${basename(actualTemp)}`;
-            return { ...res, stdout: `${setup[1]}\n${virtualTemp}` };
+            return {
+              ...res,
+              stdout: res.stdout.split(remoteRoot).join(virtualPrefix),
+            };
           },
           async put(host, localPath, hostPath) {
             putCalls.push({ host, localPath, hostPath });
@@ -2571,7 +2565,7 @@ describe("7. Driver contract & test driver", () => {
           },
         };
       },
-      { nodeBin: posixNodeBin, hostOs: "linux" },
+      { nodeBin: posixNodeBin },
     );
     expect(posixSummary.failed).toBe(0);
     expect(posixSummary.passed).toBe(22);

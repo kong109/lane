@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, realpathSync } from "node:fs";
-import { chmod, link, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, delimiter, join } from "node:path";
+import { join } from "node:path";
 
 import { defaultContext, shellArgvFor } from "../scripts/lib/context.mjs";
 import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
@@ -81,7 +81,7 @@ import {
   writePointer,
   writeSent,
 } from "../scripts/lib/lanes.mjs";
-import { writeExecutableFixture } from "./helpers/executable-fixture.mjs";
+import { shellQuote } from "../scripts/lib/session.mjs";
 
 const REMOTE_READ_SCRIPT =
   'const fs=require("node:fs");try{process.stdout.write(fs.readFileSync(process.argv[1],"utf8"))}catch(e){if(e&&e.code==="ENOENT")process.exit(44);process.stderr.write(String(e&&e.message||e));process.exit(1)}';
@@ -597,25 +597,13 @@ describe("git.mjs", () => {
     expect(await isClean(io, repo)).toEqual({ staged: [], unstaged: [], untracked: [] });
 
     const trickySource = "?? tricky.txt";
-    const onDiskSource = process.platform === "win32" ? "tricky.txt" : trickySource;
-    await commitFile(io, repo, onDiskSource, "same content for rename detection\n", "add tricky file");
-    await git(io, repo, ["mv", onDiskSource, "renamed.txt"]);
+    await commitFile(io, repo, trickySource, "same content for rename detection\n", "add tricky file");
+    await git(io, repo, ["mv", trickySource, "renamed.txt"]);
 
     await writeFile(join(repo, "README.md"), "# modified\n", "utf8");
     await writeFile(join(repo, "fresh.txt"), "new\n", "utf8");
 
-    const statusIo = onDiskSource === trickySource ? io : {
-      ...io,
-      async exec(argv, opts) {
-        const result = await io.exec(argv, opts);
-        // Windows forbids question marks in filenames. Preserve the real status response
-        // and exercise the ambiguous rename source at the porcelain parser boundary.
-        const sourceRecord = `\0${onDiskSource}\0`;
-        expect(result.stdout).toContain(sourceRecord);
-        return { ...result, stdout: result.stdout.replace(sourceRecord, `\0${trickySource}\0`) };
-      },
-    };
-    const status = await isClean(statusIo, repo);
+    const status = await isClean(io, repo);
     expect(status.staged).toEqual(["renamed.txt"]);
     expect(status.unstaged).toEqual(["README.md"]);
     expect(status.untracked).toEqual(["fresh.txt"]);
@@ -1720,8 +1708,6 @@ describe("lanes.mjs", () => {
   test("bringHome retains origin branch ownership on retry after a rejected rollback", async () => {
     const local = defaultContext().local;
     const { bare, localRepo, hostRepo, root } = await setupBareAndTwoClones(local);
-    const hostOrigin = await git(local, hostRepo, ["config", "--get", "remote.origin.url"]);
-    const localOrigin = await git(local, localRepo, ["config", "--get", "remote.origin.url"]);
     await git(local, hostRepo, ["switch", "-c", "topic"]);
     const head = await commitFile(local, hostRepo, "topic.txt", "work\n", "topic");
     const opts = { hostWorktree: hostRepo, localRepo, branch: "topic" };
@@ -1735,8 +1721,8 @@ describe("lanes.mjs", () => {
     await git(local, hostRepo, ["remote", "set-url", "origin", otherOrigin]);
     await git(local, localRepo, ["remote", "set-url", "origin", otherOrigin]);
     expect(await bringHome(local, local, opts)).toEqual({ created: false, head, createdLocal: true });
-    await git(local, hostRepo, ["remote", "set-url", "origin", hostOrigin]);
-    await git(local, localRepo, ["remote", "set-url", "origin", localOrigin]);
+    await git(local, hostRepo, ["remote", "set-url", "origin", bare]);
+    await git(local, localRepo, ["remote", "set-url", "origin", bare]);
     expect(await bringHome(local, local, opts)).toEqual({ created: true, head, createdLocal: false });
     expect(await bringHome(local, local, opts)).toEqual({ created: false, head, createdLocal: false });
   });
@@ -2564,19 +2550,22 @@ describe("lanes.mjs", () => {
     // Finding #2: cloneIfMissing handles large (>100 KiB) clone output without pipe truncation or ENOBUFS
     const noisyBin = join(tmp, "noisy-bin");
     await mkdir(noisyBin, { recursive: true });
-    const realGit = Bun.which("git");
-    expect(realGit).not.toBeNull();
-    await writeExecutableFixture(noisyBin, "git", `
-const { spawnSync } = require("node:child_process");
-const { writeFileSync } = require("node:fs");
-const args = process.argv.slice(2);
-if (args[0] === "clone") writeFileSync(2, "x".repeat(120 * 1024) + "\\n");
-const result = spawnSync(${JSON.stringify(realGit)}, args, { stdio: "inherit" });
-process.exit(result.status ?? 1);
-`);
+    const realGit = (await local.exec(["which", "git"])).stdout.trim();
+    const noisyGit = join(noisyBin, "git");
+    await writeFile(
+      noisyGit,
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "clone" ]; then',
+        `  ${shellQuote(process.execPath)} -e 'process.stderr.write("x".repeat(120 * 1024) + "\\n")'`,
+        "fi",
+        `exec ${shellQuote(realGit)} "$@"`,
+      ].join("\n"),
+      { mode: 0o755 },
+    );
     const noisyIo = defaultContext({
       cwd: tmp,
-      env: { ...process.env, PATH: [noisyBin, process.env.PATH].join(delimiter) },
+      env: { ...process.env, PATH: `${noisyBin}:${process.env.PATH}` },
     }).local;
     const noisyTarget = join(tmp, "noisy-clone");
     await cloneIfMissing(noisyIo, { path: noisyTarget, project: "example-org/noisy", url: bare });
@@ -2605,33 +2594,8 @@ process.exit(result.status ?? 1);
   test("cloneIfMissing picks GitHub clone URL form from host gh git_protocol, keeps other forges and existing clones, and reports protocol on failure", async () => {
     const local = defaultContext().local;
     const { bare, root: tmp } = await setupBareAndTwoClones(local);
-    const realGit = Bun.which("git");
-    expect(realGit).not.toBeNull();
+    const realGit = (await local.exec(["which", "git"])).stdout.trim();
     const realNode = process.execPath;
-
-    const fixtureDir = join(tmp, "fixture-executables");
-    await mkdir(fixtureDir);
-    const ghShim = await writeExecutableFixture(fixtureDir, "gh", `
-const expected = ["config", "get", "git_protocol", "-h", "github.com"];
-const args = process.argv.slice(2);
-if (args.length !== expected.length || !expected.every((value, index) => args[index] === value)) process.exit(1);
-process.stdout.write(process.env.LANE_TEST_GIT_PROTOCOL + "\\n");
-`);
-    const gitShim = await writeExecutableFixture(fixtureDir, "git", `
-const { spawnSync } = require("node:child_process");
-const { appendFileSync } = require("node:fs");
-const args = process.argv.slice(2);
-if (args[0] === "clone") {
-  appendFileSync(process.env.LANE_TEST_GIT_LOG, args[1] + "\\n");
-  if (process.env.LANE_TEST_GIT_FAIL === "1") {
-    process.stderr.write("remote: simulated clone failure\\n");
-    process.exit(128);
-  }
-  args[1] = ${JSON.stringify(bare)};
-}
-const result = spawnSync(${JSON.stringify(realGit)}, args, { stdio: "inherit" });
-process.exit(result.status ?? 1);
-`);
 
     /**
      * @param {{ ghOutput?: string | null, failClone?: boolean }} opts
@@ -2640,13 +2604,44 @@ process.exit(result.status ?? 1);
       const binDir = join(tmp, `bin-${Math.random().toString(36).slice(2, 10)}`);
       const logFile = join(binDir, "clone-urls.log");
       await mkdir(binDir, { recursive: true });
-      await link(gitShim, join(binDir, basename(gitShim)));
+      await symlink(realNode, join(binDir, "node"));
+
+      const gitShim = join(binDir, "git");
+      await writeFile(
+        gitShim,
+        [
+          "#!/bin/sh",
+          'if [ "$1" = "clone" ]; then',
+          `  printf '%s\\n' "$2" >> ${shellQuote(logFile)}`,
+          opts.failClone
+            ? '  printf "remote: simulated clone failure\\n" >&2; exit 128'
+            : `  shift 2; exec ${shellQuote(realGit)} clone ${shellQuote(bare)} "$@"`,
+          "fi",
+          `exec ${shellQuote(realGit)} "$@"`,
+        ].join("\n"),
+        { mode: 0o755 },
+      );
+
       if (opts.ghOutput !== null && opts.ghOutput !== undefined) {
-        await link(ghShim, join(binDir, basename(ghShim)));
+        const ghShim = join(binDir, "gh");
+        await writeFile(
+          ghShim,
+          [
+            "#!/bin/sh",
+            'if [ "$1" = "config" ] && [ "$2" = "get" ] && [ "$3" = "git_protocol" ] && [ "$4" = "-h" ] && [ "$5" = "github.com" ]; then',
+            `  printf '%s\\n' "${opts.ghOutput}"`,
+            "  exit 0",
+            "fi",
+            "exit 1",
+          ].join("\n"),
+          { mode: 0o755 },
+        );
       }
 
       const driver = createTestDriver({ id: "rex" });
       const baseIo = ioFromTestDriver(driver, "remote-host");
+      const envPath = `${binDir}:/usr/bin:/bin`;
+      const isolatedPath = opts.ghOutput === null ? binDir : envPath;
       return {
         logFile,
         io: {
@@ -2655,13 +2650,7 @@ process.exit(result.status ?? 1);
             const resolved = argv[0] === "node" ? realNode : argv[0];
             return baseIo.exec([resolved, ...argv.slice(1)], {
               ...execOpts,
-              env: {
-                ...(execOpts.env ?? {}),
-                PATH: binDir,
-                LANE_TEST_GIT_LOG: logFile,
-                LANE_TEST_GIT_PROTOCOL: opts.ghOutput ?? "",
-                LANE_TEST_GIT_FAIL: opts.failClone ? "1" : "0",
-              },
+              env: { ...(execOpts.env ?? {}), PATH: isolatedPath },
             });
           },
         },
@@ -2823,14 +2812,26 @@ process.exit(result.status ?? 1);
 
     const missingGitBin = join(tmp, "missing-git-with-gh");
     await mkdir(missingGitBin, { recursive: true });
-    await link(ghShim, join(missingGitBin, basename(ghShim)));
+    await symlink(realNode, join(missingGitBin, "node"));
+    await writeFile(
+      join(missingGitBin, "gh"),
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "config" ] && [ "$2" = "get" ] && [ "$3" = "git_protocol" ] && [ "$4" = "-h" ] && [ "$5" = "github.com" ]; then',
+        '  printf "https\\n"',
+        "  exit 0",
+        "fi",
+        "exit 1",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
     const missingGitIo = {
       ...local,
       exec(argv, execOpts = {}) {
         const resolved = argv[0] === "node" ? realNode : argv[0];
         return local.exec([resolved, ...argv.slice(1)], {
           ...execOpts,
-          env: { ...(execOpts.env ?? {}), PATH: missingGitBin, LANE_TEST_GIT_PROTOCOL: "https" },
+          env: { ...(execOpts.env ?? {}), PATH: missingGitBin },
         });
       },
     };

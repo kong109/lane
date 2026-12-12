@@ -465,8 +465,7 @@ test("local rebase conflict exits 1 with guidance and leaves rebase state in pro
     expect(res.code).toBe(1);
     expect(res.stdout).toBe("Rebasing 'feat-conflict' onto 'main'...\n");
     expect(res.stderr).toContain("Rebase failed, likely due to conflicts.");
-    const gitWorktree = git(wt, ["rev-parse", "--show-toplevel"]);
-    expect(res.stderr).toContain(`Please resolve them manually inside the worktree at '${gitWorktree}'.`);
+    expect(res.stderr).toContain(`Please resolve them manually inside the worktree at '${wt}'.`);
     expect(res.stderr).toContain(
       "Then, run 'git rebase --continue' to proceed or 'git rebase --abort' to cancel.",
     );
@@ -825,9 +824,8 @@ test("rebase refuses local copy owned by remote lane on unreachable host", async
     });
     expect(res.code).toBe(1);
     expect(res.stdout).toBe("");
-    const gitWorktree = git(localCopy, ["rev-parse", "--show-toplevel"]);
     expect(res.stderr).toBe(
-      `Error: Cannot rebase '${gitWorktree}' locally: remote lane 'offline-copy' on unreachable host 'buildbox' owns this local copy.\n`,
+      `Error: Cannot rebase '${localCopy}' locally: remote lane 'offline-copy' on unreachable host 'buildbox' owns this local copy.\n`,
     );
     expect(git(localCopy, ["rev-parse", "HEAD"])).toBe(localHead);
   });

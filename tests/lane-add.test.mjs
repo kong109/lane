@@ -13,20 +13,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, delimiter, join } from "node:path";
+import { delimiter, join } from "node:path";
 import { main } from "../scripts/lib/cli.mjs";
 import { defaultContext } from "../scripts/lib/context.mjs";
 import { createDriver as createRexDriver } from "../scripts/lib/drivers/rex.mjs";
 import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
 import { listPointers, readLane } from "../scripts/lib/lanes.mjs";
 import { shellQuote } from "../scripts/lib/session.mjs";
-import { writeExecutableFixture } from "./helpers/executable-fixture.mjs";
-
-const windows = process.platform === "win32";
-const hostOs = windows ? "windows" : "linux";
-const failSecondHook = windows
-  ? "if ($env:LANE_HANDLE -eq 'batch-2') { exit 1 }"
-  : 'test "$LANE_HANDLE" != batch-2';
 
 const tempDirs = [];
 afterEach(() => {
@@ -101,9 +94,9 @@ function makeHarness(opts = {}) {
   mkdirSync(claudeDir, { recursive: true });
   mkdirSync(stubBin, { recursive: true });
   for (const agentName of ["claude", "codex"]) {
-    const stubPath = join(stubBin, windows ? `${agentName}.cmd` : agentName);
+    const stubPath = join(stubBin, agentName);
     if (!existsSync(stubPath)) {
-      writeExecutableScript(stubPath, windows ? "@exit /b 0\r\n" : "#!/bin/sh\nexit 0\n");
+      writeExecutableScript(stubPath, "#!/bin/sh\nexit 0\n");
     }
   }
 
@@ -111,7 +104,6 @@ function makeHarness(opts = {}) {
   const env = {
     ...process.env,
     HOME: home,
-    USERPROFILE: home,
     XDG_CONFIG_HOME: join(root, "xdg-config"),
     XDG_STATE_HOME: join(root, "xdg-state"),
     CLAUDE_CONFIG_DIR: claudeDir,
@@ -187,15 +179,7 @@ function writeExecutableScript(filePath, body) {
 }
 
 function writeAutoNameConfig(configDir, scriptPath, extra = "") {
-  writeUserConfig(configDir, `auto_name:\n  command: ${JSON.stringify(`node ${JSON.stringify(scriptPath)}`)}\n${extra}`);
-}
-
-function recordFileHook(path, append = false) {
-  if (windows) {
-    const target = `'${path.replaceAll("'", "''")}'`;
-    return append ? `[IO.File]::AppendAllText(${target}, 'x')` : `[IO.File]::WriteAllText(${target}, '')`;
-  }
-  return append ? `printf x >> ${shellQuote(path)}` : `touch ${shellQuote(path)}`;
+  writeUserConfig(configDir, `auto_name:\n  command: ${JSON.stringify(shellQuote(scriptPath))}\n${extra}`);
 }
 
 describe("lane add", () => {
@@ -210,7 +194,6 @@ describe("lane add", () => {
     const wtPath = join(h.root, "demo__worktrees", "feat-login");
     expect(existsSync(wtPath)).toBe(true);
     expect(git(wtPath, ["branch", "--show-current"])).toBe("feat/login");
-    const gitWorktree = git(wtPath, ["rev-parse", "--show-toplevel"]);
 
     const lane = await readLane(h.ctx.local, wtPath);
     expect(lane).not.toBeNull();
@@ -219,7 +202,7 @@ describe("lane add", () => {
       project: "demo",
       host: "local",
       mux: "rex",
-      worktree: gitWorktree,
+      worktree: wtPath,
       branch: "feat/login",
       base: "main",
       agent: "claude",
@@ -242,7 +225,7 @@ describe("lane add", () => {
       project: "demo",
       host: "local",
       mux: "rex",
-      worktree: gitWorktree,
+      worktree: wtPath,
     });
   });
 
@@ -266,7 +249,7 @@ describe("lane add", () => {
         "  copy:",
         "    - copy-me.txt",
         "post_create:",
-        `  - ${JSON.stringify(recordFileHook("hook-ran.txt"))}`,
+        "  - touch hook-ran.txt",
         "layouts:",
         "  review:",
         "    panes:",
@@ -389,10 +372,9 @@ describe("lane add", () => {
 
   test("handles --headless and --headless --json and refuses disallowed flags", async () => {
     const h = makeHarness();
-    const hook = windows ? "[Console]::WriteLine('hook-1')" : "echo hook-1";
     writeFileSync(
       join(h.repoDir, ".lane.yaml"),
-      `post_create:\n  - ${JSON.stringify(hook)}\n`,
+      "post_create:\n  - echo hook-1\n",
       "utf8",
     );
 
@@ -415,14 +397,12 @@ describe("lane add", () => {
     const codeJson = await h.run(["add", "--headless", "--json", "hl-two"]);
     expect(codeJson).toBe(0);
     const receipt = JSON.parse(h.getStdout().trim());
-    const wt2 = join(h.root, "demo__worktrees", "hl-two");
-    const gitWorktree = git(wt2, ["rev-parse", "--show-toplevel"]);
     expect(receipt).toEqual({
       schema_version: 1,
       handle: "hl-two",
       branch: "hl-two",
-      worktree_path: gitWorktree,
-      working_directory: gitWorktree,
+      worktree_path: join(h.root, "demo__worktrees", "hl-two"),
+      working_directory: join(h.root, "demo__worktrees", "hl-two"),
       base_branch: "main",
       post_create_hooks_run: 1,
     });
@@ -504,7 +484,6 @@ describe("lane add", () => {
     expect(prodBrief).toBe("Deploy to prod (#2)");
   });
 
-  // This case starts four trust publishers. Each can take about 18 seconds in Windows CI.
   test("supports multi-lane creation: -a, -n/--count, --foreach, --branch-template, stdin rows, --max-concurrent, --wait", async () => {
     const h = makeHarness();
 
@@ -554,7 +533,7 @@ describe("lane add", () => {
     for (const call of hConc.driver.calls.open) {
       expect(await hConc.driver.alive(call.session)).toBe(false);
     }
-  }, windows ? 105_000 : 30_000);
+  }, 30000);
 
   test("handles --auto-name with retry, failure after 2 bad outputs, background: true, and multi-mode deferral", async () => {
     const h = makeHarness();
@@ -623,10 +602,10 @@ describe("lane add", () => {
 
     const binDir = join(root, "bin");
     mkdirSync(binDir, { recursive: true });
-    await writeExecutableFixture(
-      binDir,
-      "gh",
+    writeExecutableScript(
+      join(binDir, "gh"),
       [
+        `#!${process.execPath}`,
         `process.stdout.write(JSON.stringify({`,
         `  number: 42,`,
         `  state: "OPEN",`,
@@ -646,7 +625,7 @@ describe("lane add", () => {
     const h = makeHarness({
       root,
       repoDir,
-      env: { PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}` },
+      env: { PATH: `${binDir}:${process.env.PATH ?? ""}` },
     });
 
     const code = await h.run(["add", "--pr", "42"]);
@@ -663,26 +642,23 @@ describe("lane add", () => {
     const h = makeHarness();
 
     expect(await h.run(["add", "--continue", "cont-lane"])).toBe(0);
-    const continued = h.driver.calls.open[0].opts.windows[0].panes[0];
-    expect(windows ? continued.argv : continued.run).toContain("--continue");
+    expect(h.driver.calls.open[0].opts.windows[0].panes[0].run).toContain("--continue");
 
     expect(await h.run(["add", "--fork", "fork-fail"])).toBe(1);
     expect(existsSync(join(h.root, "demo__worktrees", "fork-fail"))).toBe(false);
 
-    const sourceRepo = git(h.repoDir, ["rev-parse", "--show-toplevel"]);
-    const encodedRepo = sourceRepo.replace(/[^a-zA-Z0-9]/g, "-");
+    const encodedRepo = h.repoDir.replace(/[^a-zA-Z0-9]/g, "-");
     const projDir = join(h.claudeDir, "projects", encodedRepo);
     mkdirSync(projDir, { recursive: true });
     writeFileSync(
       join(projDir, "abc12345-session.jsonl"),
-      `${JSON.stringify({ type: "user", cwd: sourceRepo, message: "hello" })}\n`,
+      `${JSON.stringify({ type: "user", cwd: h.repoDir, message: "hello" })}\n`,
       "utf8",
     );
 
     expect(await h.run(["add", "--fork=abc12345", "fork-ok"])).toBe(0);
     const lastOpen = h.driver.calls.open[h.driver.calls.open.length - 1];
-    const resumed = lastOpen.opts.windows[0].panes[0];
-    expect(windows ? resumed.argv : resumed.run).toContain("--resume");
+    expect(lastOpen.opts.windows[0].panes[0].run).toContain("--resume");
   });
 
   test("--open-if-exists reuses existing worktree and live session without rerunning hooks or file ops", async () => {
@@ -692,7 +668,7 @@ describe("lane add", () => {
     writeFileSync(join(h.repoDir, "cfg.txt"), "v1\n", "utf8");
     writeFileSync(
       join(h.repoDir, ".lane.yaml"),
-      `files:\n  copy:\n    - cfg.txt\npost_create:\n  - ${JSON.stringify(recordFileHook(hookMarker, true))}\n`,
+      `files:\n  copy:\n    - cfg.txt\npost_create:\n  - ${JSON.stringify(`printf x >> ${shellQuote(hookMarker)}`)}\n`,
       "utf8",
     );
 
@@ -707,7 +683,7 @@ describe("lane add", () => {
     expect(h.driver.calls.focus.some((c) => c.session === firstSession)).toBe(true);
   });
 
-  test("--with-changes refuses a clean worktree, incompatible flags, and detached HEAD", async () => {
+  test("--with-changes and -u move changes, enforce refusals, and roll back on failure", async () => {
     const h = makeHarness();
 
     expect(await h.run(["add", "--with-changes", "wc-clean"])).toBe(1);
@@ -716,18 +692,10 @@ describe("lane add", () => {
     expect(await h.run(["add", "--with-changes", "--pr", "1", "wc-pr"])).toBe(1);
     expect(await h.run(["add", "--with-changes", "--patch", "-u", "wc-patch-u"])).toBe(2);
 
-    git(h.repoDir, ["checkout", "--detach", "HEAD"]);
-    writeFileSync(join(h.repoDir, "README.md"), "# detached edit\n", "utf8");
-    expect(await h.run(["add", "-w", "wc-detached"])).toBe(1);
-    git(h.repoDir, ["checkout", "--", "README.md"]);
-    git(h.repoDir, ["checkout", "main"]);
-  });
-
-  test("--with-changes and -u move changes to the new worktree and clean the source", async () => {
-    const h = makeHarness();
     writeFileSync(join(h.repoDir, "README.md"), "# modified\n", "utf8");
     writeFileSync(join(h.repoDir, "new-file.txt"), "untracked\n", "utf8");
 
+    h.resetOutput();
     expect(await h.run(["add", "-w", "-u", "wc-moved"])).toBe(0);
     expect(h.getStderr()).toContain("Transfer backup kept in git stash:");
     expect(h.getStdout()).toContain("Moved uncommitted changes from");
@@ -738,6 +706,12 @@ describe("lane add", () => {
     expect(readFileSync(join(wtPath, "new-file.txt"), "utf8")).toBe("untracked\n");
     expect(readFileSync(join(h.repoDir, "README.md"), "utf8")).toBe("# demo\n");
     expect(existsSync(join(h.repoDir, "new-file.txt"))).toBe(false);
+
+    git(h.repoDir, ["checkout", "--detach", "HEAD"]);
+    writeFileSync(join(h.repoDir, "README.md"), "# detached edit\n", "utf8");
+    expect(await h.run(["add", "-w", "wc-detached"])).toBe(1);
+    git(h.repoDir, ["checkout", "--", "README.md"]);
+    git(h.repoDir, ["checkout", "main"]);
   });
 
   test("creates remote lanes with --remote, sends remote_files, runs remote hooks, and refuses leftover trees and unsupported options", async () => {
@@ -754,7 +728,7 @@ describe("lane add", () => {
         "  copy:",
         "    - remote-secret.txt",
         "post_create:",
-        `  - ${JSON.stringify(recordFileHook("remote-hook-ok.txt"))}`,
+        "  - touch remote-hook-ok.txt",
       ].join("\n") + "\n",
       "utf8",
     );
@@ -766,8 +740,8 @@ describe("lane add", () => {
         "placement: box1",
         "hosts:",
         "  box1:",
-        `    os: ${hostOs}`,
-        `    projects: ${JSON.stringify(remoteProjectsDir)}`,
+        "    os: linux",
+        `    projects: "${remoteProjectsDir}"`,
         "    rex: rex-box1",
       ].join("\n") + "\n",
     );
@@ -795,7 +769,7 @@ describe("lane add", () => {
       branch: "rem-feat",
       base: "main",
     });
-  }, windows ? 60_000 : 30_000);
+  }, 30000);
 
   test("refuses leftover remote trees naming lane remote gc and refuses unpushed commits on remote", async () => {
     const root = makeTempDir("lane-add-remote-refuse-");
@@ -809,8 +783,8 @@ describe("lane add", () => {
       [
         "hosts:",
         "  box1:",
-        `    os: ${hostOs}`,
-        `    projects: ${JSON.stringify(remoteProjectsDir)}`,
+        "    os: linux",
+        `    projects: "${remoteProjectsDir}"`,
         "    rex: rex-box1",
       ].join("\n") + "\n",
     );
@@ -885,11 +859,11 @@ describe("lane add", () => {
     writeUserConfig(
       h.configDir,
       [
-        `worktree_dir: ${JSON.stringify(controllerWtDir)}`,
+        `worktree_dir: "${controllerWtDir}"`,
         "hosts:",
         "  box:",
-        `    os: ${hostOs}`,
-        `    projects: ${JSON.stringify(projects)}`,
+        "    os: linux",
+        `    projects: "${projects}"`,
         "    rex: test-box",
       ].join("\n") + "\n",
     );
@@ -958,7 +932,7 @@ describe("lane add", () => {
     const hookMarker = join(h.root, "hook-ran.marker");
     writeFileSync(
       join(h.repoDir, ".lane.yaml"),
-      `post_create:\n  - ${JSON.stringify(recordFileHook(hookMarker))}\n`,
+      `post_create:\n  - touch "${hookMarker}"\n`,
       "utf8",
     );
     expect(await h.run(["add", "-C", "-p", "ignored prompt", "keep-orphan"])).toBe(1);
@@ -1024,7 +998,7 @@ describe("lane add", () => {
     // Batch retry convergence
     writeFileSync(
       join(h.repoDir, ".lane.yaml"),
-      `post_create:\n  - ${JSON.stringify(failSecondHook)}\n`,
+      'post_create:\n  - test "$LANE_HANDLE" != batch-2\n',
       "utf8",
     );
     expect(await h.run(["add", "-n", "2", "batch"])).toBe(1);
@@ -1072,10 +1046,9 @@ describe("lane add", () => {
     const binDir = join(root, "bin");
     mkdirSync(binDir, { recursive: true });
     const ghDataPath = join(root, "gh-pr.json");
-    await writeExecutableFixture(
-      binDir,
-      "gh",
-      `import { readFileSync } from "node:fs"; process.stdout.write(readFileSync(${JSON.stringify(ghDataPath)}));`,
+    writeExecutableScript(
+      join(binDir, "gh"),
+      `#!/bin/sh\ncat "${ghDataPath}"\n`,
     );
 
     const h = makeHarness({
@@ -1164,8 +1137,7 @@ describe("lane add", () => {
     const h = makeHarness({ stdin: "" });
     git(h.repoDir, ["branch", "before-subproject"]);
     mkdirSync(join(h.repoDir, "package"), { recursive: true });
-    const hook = windows ? "[IO.File]::WriteAllText('hook-dir', $PWD.Path)" : "pwd > hook-dir";
-    writeFileSync(join(h.repoDir, "package", ".lane.yaml"), `post_create:\n  - ${JSON.stringify(hook)}\n`, "utf8");
+    writeFileSync(join(h.repoDir, "package", ".lane.yaml"), "post_create:\n  - pwd > hook-dir\n", "utf8");
     git(h.repoDir, ["add", "package"]);
     git(h.repoDir, ["commit", "-m", "add subproject"]);
 
@@ -1206,8 +1178,7 @@ describe("lane add", () => {
     expect(await h.run(["add", "--headless", "origin/other"])).toBe(1);
 
     // --headless --json forwards hook output to stderr while keeping stdout pure JSON
-    const hook = windows ? "[Console]::WriteLine('hook-message')" : "echo hook-message";
-    writeFileSync(join(repoDir, ".lane.yaml"), `post_create:\n  - ${JSON.stringify(hook)}\n`, "utf8");
+    writeFileSync(join(repoDir, ".lane.yaml"), "post_create:\n  - echo hook-message\n", "utf8");
     h.resetOutput();
     expect(await h.run(["add", "--headless", "--json", "hl-hook-json"])).toBe(0);
     expect(JSON.parse(h.getStdout()).post_create_hooks_run).toBe(1);
@@ -1243,9 +1214,9 @@ describe("lane add", () => {
       headRepositoryOwner: { login: "contributor" },
       title: "fork",
     };
-    await writeExecutableFixture(bin, "gh", `process.stdout.write(${JSON.stringify(JSON.stringify(meta))});`);
+    writeExecutableScript(join(bin, "gh"), `#!/bin/sh\necho '${JSON.stringify(meta)}'\n`);
 
-    const h = makeHarness({ root, repoDir, env: { PATH: `${bin}${delimiter}${process.env.PATH}` }, stdin: "" });
+    const h = makeHarness({ root, repoDir, env: { PATH: `${bin}:${process.env.PATH}` }, stdin: "" });
     expect(await h.run(["add", "--pr", "42"])).toBe(1);
     expect(existsSync(join(root, "demo__worktrees", "contributor-main"))).toBe(false);
   });
@@ -1284,7 +1255,7 @@ describe("lane add", () => {
     mkdirSync(projects, { recursive: true });
     writeUserConfig(
       h.configDir,
-      `hosts:\n  box:\n    os: ${hostOs}\n    projects: ${JSON.stringify(projects)}\n    rex: test-box\n`,
+      `hosts:\n  box:\n    os: linux\n    projects: "${projects}"\n    rex: test-box\n`,
     );
     h.resetOutput();
     expect(await h.run(["add", "--remote", "box", "origin/topic"])).toBe(0);
@@ -1306,7 +1277,7 @@ describe("lane add", () => {
     const h2 = makeHarness({ root: root2, repoDir: repo2, stdin: "" });
     expect(await h2.run(["add", "origin/topic"])).toBe(0);
     expect(existsSync(join(root2, "demo__worktrees", "topic"))).toBe(true);
-  }, windows ? 60_000 : 30_000);
+  }, 30000);
 
   test("waits for EOF on slow socket-backed piped stdin", async () => {
     const h = makeHarness();
@@ -1342,8 +1313,8 @@ describe("lane add", () => {
     const h = makeHarness({ stdin: "" });
     const callsFile = join(h.root, "calls");
     const script = writeExecutableScript(
-      join(h.root, "name-gen.mjs"),
-      `import { appendFileSync } from "node:fs"; appendFileSync(${JSON.stringify(callsFile)}, "call\\n"); process.stdout.write("generated\\n");`,
+      join(h.root, "name-gen"),
+      `#!/bin/sh\necho call >> "${callsFile}"\necho generated\n`,
     );
     writeAutoNameConfig(h.configDir, script);
 
@@ -1367,8 +1338,7 @@ describe("lane add", () => {
   test("multi-lane batch convergence requires agent match, reopens closed local sessions, and retries remote batches", async () => {
     // 1. Agent mismatch refused
     const h1 = makeHarness({ stdin: "" });
-    const initialAgent = windows ? "cmd.exe" : "sh";
-    expect(await h1.run(["add", "-a", initialAgent, "batch-1"])).toBe(0);
+    expect(await h1.run(["add", "-a", "sh", "batch-1"])).toBe(0);
     expect(
       await h1.run([
         "add",
@@ -1382,13 +1352,13 @@ describe("lane add", () => {
       ]),
     ).toBe(1);
     expect((await listPointers(h1.ctx)).map((p) => p.handle)).toEqual(["batch-1"]);
-    expect((await readLane(h1.ctx.local, join(h1.root, "demo__worktrees", "batch-1")))?.agent).toBe(initialAgent);
+    expect((await readLane(h1.ctx.local, join(h1.root, "demo__worktrees", "batch-1")))?.agent).toBe("sh");
 
     // 2. Closed local session reopened on batch retry
     const h2 = makeHarness({ stdin: "" });
     writeFileSync(
       join(h2.repoDir, ".lane.yaml"),
-      `post_create:\n  - ${JSON.stringify(failSecondHook)}\n`,
+      'post_create:\n  - test "$LANE_HANDLE" != batch-2\n',
       "utf8",
     );
     expect(await h2.run(["add", "-n", "2", "batch"])).toBe(1);
@@ -1405,18 +1375,18 @@ describe("lane add", () => {
     const h3 = makeHarness({ root: root3, repoDir: repo3, stdin: "" });
     writeUserConfig(
       h3.configDir,
-      `hosts:\n  box:\n    os: ${hostOs}\n    projects: ${JSON.stringify(projects)}\n    rex: test-box\n`,
+      `hosts:\n  box:\n    os: linux\n    projects: "${projects}"\n    rex: test-box\n`,
     );
     writeFileSync(
       join(repo3, ".lane.yaml"),
-      `post_create:\n  - ${JSON.stringify(failSecondHook)}\n`,
+      'post_create:\n  - test "$LANE_HANDLE" != batch-2\n',
       "utf8",
     );
     expect(await h3.run(["add", "--remote", "box", "-n", "2", "batch"])).toBe(1);
     writeFileSync(join(repo3, ".lane.yaml"), "post_create: []\n", "utf8");
     expect(await h3.run(["add", "--remote", "box", "-n", "2", "batch"])).toBe(0);
     expect((await listPointers(h3.ctx)).map((p) => p.handle).sort()).toEqual(["batch-1", "batch-2"]);
-  }, windows ? 70_000 : 30_000);
+  }, 30000);
 
   test("--open-if-exists handles writeLane rollback, saved window/session modes, and dry-run preflight", async () => {
     const h = makeHarness({ stdin: "" });
@@ -1467,22 +1437,11 @@ describe("lane add", () => {
     git(h.repoDir, ["worktree", "add", "-b", "reused", reusedWt, "HEAD"]);
     const adminDir = git(reusedWt, ["rev-parse", "--absolute-git-dir"]);
     const opensBefore = h.driver.calls.open.length;
-    const originalPut = h.ctx.local.put;
-    if (windows) {
-      h.ctx.local.put = async (source, destination) => {
-        if (basename(destination) === "lane.json") {
-          throw new Error("fixture denied write to lane.json");
-        }
-        await originalPut(source, destination);
-      };
-    } else {
-      chmodSync(adminDir, 0o555);
-    }
+    chmodSync(adminDir, 0o555);
     try {
       expect(await h.run(["add", "-o", "reused"])).toBe(1);
     } finally {
-      if (windows) h.ctx.local.put = originalPut;
-      else chmodSync(adminDir, 0o755);
+      chmodSync(adminDir, 0o755);
     }
     expect(await h.run(["add", "-o", "reused"])).toBe(0);
     const liveReused = [];
@@ -1504,11 +1463,10 @@ describe("lane add", () => {
     // Profile with custom env.PATH succeeds
     const bin = join(h.root, "custom-bin");
     mkdirSync(bin, { recursive: true });
-    const agentStub = windows ? "only-on-agent-path.cmd" : "only-on-agent-path";
-    writeExecutableScript(join(bin, agentStub), windows ? "@echo ready\r\n" : "#!/bin/sh\necho ready\n");
+    writeExecutableScript(join(bin, "only-on-agent-path"), "#!/bin/sh\necho ready\n");
     writeUserConfig(
       h.configDir,
-      `agents:\n  reviewer:\n    command: only-on-agent-path\n    env:\n      PATH: ${JSON.stringify(`${bin}${delimiter}${process.env.PATH}`)}\n`,
+      `agents:\n  reviewer:\n    command: only-on-agent-path\n    env:\n      PATH: "${bin}:${process.env.PATH}"\n`,
     );
     expect(await h.run(["add", "-a", "reviewer", "review"])).toBe(0);
     expect(h.driver.calls.open).toHaveLength(1);
@@ -1533,8 +1491,8 @@ describe("lane add", () => {
         "hosts:",
         "  box:",
         "    rex: box-rex",
-        `    os: ${hostOs}`,
-        `    projects: ${JSON.stringify(remoteProjectsDir)}`,
+        "    os: linux",
+        `    projects: "${remoteProjectsDir}"`,
       ].join("\n"),
     );
 
@@ -1598,7 +1556,7 @@ describe("lane add", () => {
               const res = spawnSync(cmd[0], cmd.slice(1), {
                 encoding: "utf8",
                 stdio: ["ignore", "pipe", "pipe"],
-                env: { ...process.env, HOME: remoteHome, USERPROFILE: remoteHome },
+                env: { ...process.env, HOME: remoteHome },
               });
               blockOutputs.set(bid, res.stdout ?? "");
               return { code: 0, stdout: JSON.stringify({ block_id: bid }), stderr: "" };
@@ -1640,8 +1598,7 @@ describe("lane add", () => {
           if (sub[0] === "cp") {
             const localPath = sub[sub.length - 2];
             const remoteSpec = sub[sub.length - 1];
-            const rexPath = remoteSpec.startsWith(":") ? remoteSpec.slice(1) : remoteSpec;
-            const hostPath = windows ? rexPath.replace(/^\/(?=[A-Za-z]:\/)/, "") : rexPath;
+            const hostPath = remoteSpec.startsWith(":") ? remoteSpec.slice(1) : remoteSpec;
             const data = readFileSync(localPath);
             writeFileSync(hostPath, data);
             return { code: 0, stdout: "", stderr: "" };
@@ -1655,7 +1612,7 @@ describe("lane add", () => {
 
       const rexDriver = createRexDriver({
         transport,
-        env: { ...process.env, HOME: remoteHome, USERPROFILE: remoteHome, REX_BLOCK: "" },
+        env: { ...process.env, HOME: remoteHome, REX_BLOCK: "" },
         execNodeBin: process.execPath,
       });
 
@@ -1668,7 +1625,6 @@ describe("lane add", () => {
         env: {
           ...process.env,
           HOME: root,
-          USERPROFILE: root,
           XDG_CONFIG_HOME: configDir,
           XDG_STATE_HOME: runStateDir,
           REX_BLOCK: "",
@@ -1721,7 +1677,7 @@ describe("lane add", () => {
     expect(steady.rexCalls.filter((c) => c.kind === "ls").length).toBeLessThanOrEqual(1);
     expect(steady.rexCalls.filter((c) => c.kind === "api call session.new_block").length).toBeLessThanOrEqual(5);
     expect(steady.rexCalls.length).toBeLessThanOrEqual(28);
-  }, windows ? 40_000 : 20_000);
+  }, 20_000);
 
   test("lane add --remote handles >1 MiB git fetch stderr in REMOTE_PREPARE_SCRIPT without ENOBUFS", async () => {
     const root = makeTempDir("lane-add-remote-big-fetch-");
@@ -1729,18 +1685,18 @@ describe("lane add", () => {
     const remoteProjectsDir = join(root, "remote-projects");
     mkdirSync(remoteProjectsDir, { recursive: true });
 
-    const realGit = Bun.which("git");
-    if (!realGit) throw new Error("the noisy Git fixture needs Git on PATH");
+    const realGit = spawnSync("which", ["git"], { encoding: "utf8" }).stdout.trim();
     const noisyBin = join(root, "noisy-bin");
     mkdirSync(noisyBin, { recursive: true });
-    await writeExecutableFixture(
-      noisyBin,
-      "git",
+    writeExecutableScript(
+      join(noisyBin, "git"),
       [
-        'import { spawnSync } from "node:child_process";',
-        "const args = process.argv.slice(2);",
-        'if (args.includes("fetch")) await new Promise(resolve => process.stderr.write("r".repeat(1200 * 1024) + "\\n", resolve));',
-        `process.exit(spawnSync(${JSON.stringify(realGit)}, args, { stdio: "inherit" }).status ?? 1);`,
+        "#!/bin/sh",
+        'case " $* " in *" fetch "*)',
+        `  "${process.execPath}" -e 'process.stderr.write("r".repeat(1200 * 1024) + "\\n")'`,
+        "  ;;",
+        "esac",
+        `exec "${realGit}" "$@"`,
       ].join("\n"),
     );
 
@@ -1751,8 +1707,8 @@ describe("lane add", () => {
         "hosts:",
         "  box:",
         "    rex: box-rex",
-        `    os: ${hostOs}`,
-        `    projects: ${JSON.stringify(remoteProjectsDir)}`,
+        "    os: linux",
+        `    projects: "${remoteProjectsDir}"`,
       ].join("\n"),
     );
     const origIoFor = h.ctx.ioFor;
@@ -1764,7 +1720,7 @@ describe("lane add", () => {
         exec(argv, opts) {
           return io.exec(argv, {
             ...opts,
-            env: { ...(opts?.env ?? {}), PATH: `${noisyBin}${delimiter}${process.env.PATH}` },
+            env: { ...(opts?.env ?? {}), PATH: `${noisyBin}:${process.env.PATH}` },
           });
         },
       };
@@ -1772,5 +1728,5 @@ describe("lane add", () => {
 
     expect(await h.run(["add", "--remote", "box", "--background", "-C", "big-fetch"])).toBe(0);
     expect(existsSync(join(remoteProjectsDir, "big-fetch-proj__worktrees", "big-fetch"))).toBe(true);
-  }, windows ? 40_000 : 20_000);
+  }, 20_000);
 });

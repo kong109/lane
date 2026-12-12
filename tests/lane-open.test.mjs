@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
@@ -13,7 +14,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, posix, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { main } from "../scripts/lib/cli.mjs";
 import { defaultContext } from "../scripts/lib/context.mjs";
 import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
@@ -24,12 +25,8 @@ import {
   writeLane,
   writePointer,
 } from "../scripts/lib/lanes.mjs";
-import { withNativePublisherProfile } from "./helpers/windows-publisher-fixture.mjs";
 
 const FIXED_NOW = new Date("2026-05-01T12:00:00.000Z");
-const windows = process.platform === "win32";
-// A single launch with a publisher took 23–26s in Windows CI run 48898609502.
-const windowsIntegrationTimeout = windows ? 60_000 : undefined;
 
 const GIT_ENV = {
   ...process.env,
@@ -71,19 +68,18 @@ async function withTempDir(fn) {
 async function initRepo(repoDir, files = {}) {
   await mkdir(repoDir, { recursive: true });
   git(repoDir, ["init", "-b", "main"]);
-  git(repoDir, ["config", "core.autocrlf", "false"]);
   await writeRelFile(repoDir, "README.md", "hello\n");
   for (const [relPath, content] of Object.entries(files)) {
     await writeRelFile(repoDir, relPath, content);
   }
   git(repoDir, ["add", "."]);
   git(repoDir, ["commit", "-m", "init"]);
-  return git(repoDir, ["rev-parse", "--show-toplevel"]);
+  return realpath(repoDir);
 }
 
 async function addWorktree(repoDir, wtDir, branch) {
   git(repoDir, ["worktree", "add", "-b", branch, wtDir]);
-  return git(wtDir, ["rev-parse", "--show-toplevel"]);
+  return realpath(wtDir);
 }
 
 async function createHarness(rootDir, opts = {}) {
@@ -105,16 +101,6 @@ async function createHarness(rootDir, opts = {}) {
   const baseEnv = {
     PATH: process.env.PATH ?? "/usr/bin:/bin",
     HOME: homeDir,
-    USERPROFILE: homeDir,
-    ...(windows
-      ? {
-          SystemRoot: process.env.SystemRoot,
-          APPDATA: process.env.APPDATA,
-          LOCALAPPDATA: process.env.LOCALAPPDATA,
-          TEMP: process.env.TEMP ?? rootDir,
-          TMP: process.env.TMP ?? rootDir,
-        }
-      : {}),
     XDG_CONFIG_HOME: join(rootDir, ".xdg-config"),
     XDG_STATE_HOME: join(rootDir, ".xdg-state"),
     CLAUDE_CONFIG_DIR: claudeDir,
@@ -123,7 +109,7 @@ async function createHarness(rootDir, opts = {}) {
   };
 
   function makeContext(cwd, streamSink) {
-    const ctx = defaultContext({
+    return defaultContext({
       cwd,
       home: homeDir,
       env: baseEnv,
@@ -148,8 +134,6 @@ async function createHarness(rootDir, opts = {}) {
       },
       ...(opts.contextOverrides ?? {}),
     });
-    ctx.local = withNativePublisherProfile(ctx.local);
-    return ctx;
   }
 
   async function run(argv, cwd) {
@@ -267,7 +251,7 @@ describe("lane open local lifecycle, focus, background, headless, and untracked 
       });
 
       const res = await h.run(["open", "feat-alpha"], repo);
-      expect(res.code, res.stderr).toBe(0);
+      expect(res.code).toBe(0);
       expect(res.stderr).toBe("");
       expect(res.stdout).toBe(
         `✓ Opened Rex window for 'feat-alpha'\n  Worktree: ${wt}\n`,
@@ -286,7 +270,7 @@ describe("lane open local lifecycle, focus, background, headless, and untracked 
       expect(updated.launch).toEqual({ at: FIXED_NOW.toISOString(), prompted: false });
       expect(updated.headless).toBe(false);
     });
-  }, windowsIntegrationTimeout);
+  });
 
   test("focuses an alive lane without reopening, and respects -b/--background on alive and closed lanes", async () => {
     await withTempDir(async (tmp) => {
@@ -685,7 +669,7 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
       const res = await h.run(["open", "-c", "cont-wt"], repo);
       expect(res.code).toBe(0);
       const agentPane = h.driver.calls.open[0].opts.windows[0].panes.find((p) => p.agent);
-      expect(res.ctx.local.os === "windows" ? agentPane?.argv?.join(" ") : agentPane?.run).toContain("--continue");
+      expect(agentPane?.run).toContain("--continue");
     });
   });
 
@@ -699,11 +683,12 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
 
       const editorScript = await writeRelFile(
         tmp,
-        "fake-editor.cjs",
-        'require("node:fs").writeFileSync(process.argv[2], "From editor body\\n");\n',
+        "fake-editor.sh",
+        '#!/bin/sh\nprintf "From editor body\\n" > "$1"\n',
       );
+      await chmod(editorScript, 0o755);
 
-      const h = await createHarness(tmp, { env: { EDITOR: `node ${JSON.stringify(editorScript)}` } });
+      const h = await createHarness(tmp, { env: { EDITOR: JSON.stringify(editorScript) } });
       await seedLane(h, repo, wtInline, { handle: "wt-inline", branch: "wt-inline", mode: "window" });
       await seedLane(h, repo, wtFile, { handle: "wt-file", branch: "wt-file", mode: "window" });
       await seedLane(h, repo, wtOnly, { handle: "wt-only", branch: "wt-only", mode: "window" });
@@ -718,9 +703,7 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
       const excludeText = await readFile(join(repo, ".git", "info", "exclude"), "utf8");
       expect(excludeText).toContain(".lane/");
       const inlinePane = h.driver.calls.open[0].opts.windows[0].panes.find((p) => p.agent);
-      expect(resInline.ctx.local.os === "windows" ? inlinePane?.argv?.join(" ") : inlinePane?.run).toContain(
-        `.lane/${briefFiles[0]}`,
-      );
+      expect(inlinePane?.run).toContain(`.lane/${briefFiles[0]}`);
       expect((await readLane(resInline.ctx.local, wtInline)).launch?.prompted).toBe(true);
 
       await writeRelFile(repo, "brief.md", "---\nagent: claude\n---\nPrompt from file body\n");
@@ -737,9 +720,7 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
       const onlyBriefs = (await readdir(join(wtOnly, ".lane"))).filter((f) => f.startsWith("brief-"));
       expect(onlyBriefs).toHaveLength(1);
       const onlyPane = h.driver.calls.open[2].opts.windows[0].panes.find((p) => p.agent);
-      expect(resOnly.ctx.local.os === "windows" ? onlyPane?.argv?.join(" ") : onlyPane?.run).not.toContain(
-        ".lane/brief-",
-      );
+      expect(onlyPane?.run).not.toContain(".lane/brief-");
       expect((await readLane(resOnly.ctx.local, wtOnly)).launch?.prompted).toBe(false);
 
       const resEditor = await h.run(["open", "-e", "wt-editor"], repo);
@@ -810,13 +791,8 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
     });
   });
 
-  // The Windows run had already spent 59s when the second open reached the hook failure.
   test("--run-hooks and --force-files are off by default and work when passed (including monorepo relDir)", async () => {
     await withTempDir(async (tmp) => {
-      const hook = windows
-        ? "[IO.File]::WriteAllText([IO.Path]::Combine($PWD.Path, 'hook-ran.txt'), " +
-          "(@($env:LANE_HANDLE, $env:LANE_WORKTREE_PATH, $env:LANE_PROJECT_ROOT, $env:LANE_CONFIG_DIR) -join '|'))"
-        : `node -e "require('node:fs').writeFileSync('hook-ran.txt', [process.env.LANE_HANDLE, process.env.LANE_WORKTREE_PATH, process.env.LANE_PROJECT_ROOT, process.env.LANE_CONFIG_DIR].join('|'))"`;
       const repo = await initRepo(join(tmp, "repo"), {
         ".gitignore": "CLAUDE.local.md\nbackend/.env\nbackend/shared.txt\nbackend/hook-ran.txt\n",
         "backend/.lane.yaml": [
@@ -827,7 +803,7 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
           "  symlink:",
           "    - shared.txt",
           "post_create:",
-          `  - ${JSON.stringify(hook)}`,
+          '  - printf "%s|%s|%s|%s" "$LANE_HANDLE" "$LANE_WORKTREE_PATH" "$LANE_PROJECT_ROOT" "$LANE_CONFIG_DIR" > hook-ran.txt',
           "",
         ].join("\n"),
         "backend/app.txt": "ok\n",
@@ -842,16 +818,16 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
 
       const subCwd = join(repo, "backend");
       const plain = await h.run(["open", "mono-wt"], subCwd);
-      expect(plain.code, plain.stderr).toBe(0);
+      expect(plain.code).toBe(0);
       expect(existsSync(join(wt, "backend", ".env"))).toBe(false);
       expect(existsSync(join(wt, "backend", "hook-ran.txt"))).toBe(false);
-      expect(h.driver.calls.open[0].opts.cwd).toBe(posix.join(wt, "backend"));
+      expect(h.driver.calls.open[0].opts.cwd).toBe(join(wt, "backend"));
 
       const withFlags = await h.run(
         ["open", "--new", "--force-files", "--run-hooks", "mono-wt"],
         subCwd,
       );
-      expect(withFlags.code, withFlags.stderr).toBe(0);
+      expect(withFlags.code).toBe(0);
       expect(withFlags.stdout).toContain("Running setup commands...\n");
       expect(withFlags.stdout).toContain("✓ Setup complete\n");
       expect(withFlags.stdout).toContain("✓ Opened Rex window for 'mono-wt'");
@@ -868,11 +844,11 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
       const hookRecord = await readFile(join(wt, "backend", "hook-ran.txt"), "utf8");
       const [handleVar, wtVar, rootVar, cfgVar] = hookRecord.split("|");
       expect(handleVar).toBe("mono-wt");
-      expect(wtVar).toBe(await realpath(wt));
-      expect(rootVar).toBe(await realpath(repo));
-      expect(cfgVar).toBe(await realpath(join(wt, "backend")));
+      expect(wtVar).toBe(wt);
+      expect(rootVar).toBe(repo);
+      expect(cfgVar).toBe(join(wt, "backend"));
     });
-  }, windows ? 90_000 : undefined);
+  });
 
   test("--config loads alternate config file and --mux selects another driver", async () => {
     await withTempDir(async (tmp) => {
@@ -968,9 +944,8 @@ describe("lane open multi-worktree batch and remote lane behavior", () => {
       expect(allFail.code).toBe(1);
       expect(allFail.stderr).toContain("Error: Failed to open all 2 worktrees");
     });
-  }, windowsIntegrationTimeout);
+  });
 
-  // Flag validation, focus, keep and reopen issued 193 exec calls in the local fixture trace.
   test("handles remote lane focus, background keep, dead reopen, and refuses all 7 unsupported flags", async () => {
     await withTempDir(async (tmp) => {
       const localRepo = await initRepo(join(tmp, "local-repo"));
@@ -1075,7 +1050,7 @@ describe("lane open multi-worktree batch and remote lane behavior", () => {
       expect(updatedRemote.session).toBe(h.driver.calls.open[1].session);
       expect(updatedRemote.epoch).toBe("test-epoch-1");
     });
-  }, windows ? 90_000 : undefined);
+  });
 
   test("--force-files sources from mainRoot + relDir when run from a linked worktree or with external --config", async () => {
     await withTempDir(async (tmp) => {
@@ -1140,7 +1115,7 @@ describe("lane open multi-worktree batch and remote lane behavior", () => {
 
       const remoteDriver = createTestDriver({
         id: "rex",
-        env: { ...process.env, HOME: remoteHome, USERPROFILE: remoteHome, CLAUDE_CONFIG_DIR: "" },
+        env: { ...process.env, HOME: remoteHome, CLAUDE_CONFIG_DIR: "" },
       });
       const h = await createHarness(tmp, { driver: remoteDriver });
       await writeRelFile(
@@ -1149,7 +1124,7 @@ describe("lane open multi-worktree batch and remote lane behavior", () => {
         [
           "hosts:",
           "  box:",
-          `    os: ${process.platform === "win32" ? "windows" : "linux"}`,
+          "    os: linux",
           `    projects: ${join(tmp, "remote-projects")}`,
           "    rex: rex-box",
           "",
