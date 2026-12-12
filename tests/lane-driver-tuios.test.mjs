@@ -1715,6 +1715,47 @@ describe("tuios driver fake-transport unit tests (all 19 methods, local & remote
     }
   });
 
+  test("session rollback checks the listed ID before killing by name", async () => {
+    const original = { name: "lane-sess-rb", session_id: "original" };
+    const replacement = { name: original.name, session_id: "replacement" };
+    const renamed = { ...original, name: "451-renamed" };
+    for (const [sessions, expectedKills] of [
+      [[original], [original.name]],
+      [[replacement], []],
+      [[replacement, renamed], [renamed.name]],
+    ]) {
+      const { transport, calls } = createFakeTransport({
+        call(_h, verb, params) {
+          if (verb === "new-session") return { session: params.name, id: "original" };
+          if (verb === "list-sessions") return { sessions };
+          if (verb === "new-window") return { window_id: "w-sess-1", workspace: params.workspace };
+          if (verb === "split-window") throw rpcError("split_failed", "boom");
+          return {};
+        },
+      });
+      const driver = createDriver({ transport, env: {}, hostOsByHost: { local: "macos" } });
+      await expect(
+        driver.open(null, {
+          name: "lane-sess-rb",
+          cwd: "/work",
+          mode: "session",
+          focus: false,
+          windows: [
+            {
+              panes: [
+                { argv: ["node", "-v"], agent: true },
+                { argv: ["node", "-v"], split: "horizontal" },
+              ],
+            },
+          ],
+        }),
+      ).rejects.toThrow(LaneError);
+      const kills = calls.filter(c => c.verb === "kill-session").map(c => c.params.session);
+      expect(kills).toEqual(expectedKills);
+      expect(calls.some((c) => c.verb === "close-window")).toBe(false);
+    }
+  });
+
   test("split returns kind:'pane' ref with argv/run support and respects direction/ratio", async () => {
     const { transport, calls } = createFakeTransport({
       call(h, verb, params) {
@@ -4205,6 +4246,45 @@ describe("tuios driver real-tuios conformance on controller", () => {
     30_000,
   );
 
+  test.skipIf(!localTuios.available)("window rollback preserves a sibling that opens while the first window closes", async () => {
+    const socket = /** @type {string} */ (localTuios.socket);
+    const prefix = `451-probe-${randomBytes(6).toString("hex")}`;
+    const parentSession = `${prefix}-parent`;
+    const options = { cwd: tmpdir(), mode: /** @type {const} */ ("window"), focus: false, parentSession };
+    const sibling = createDriver({ env: { ...process.env, TUIOS_SOCKET: socket } });
+    let siblingRef;
+    const { transport, calls } = createFakeTransport({
+      async call(_host, verb, params) {
+        if (verb === "split-window") throw rpcError("split_failed", "injected split failure");
+        const result = await rawTuiosCall(socket, verb, params);
+        if (verb === "close-window") {
+          // Hold the reply while another lane reuses the now-empty parent.
+          siblingRef = await sibling.open(null, {
+            ...options,
+            name: `${prefix}-sibling`,
+            windows: [{ panes: [{}] }],
+          });
+        }
+        return result;
+      },
+    });
+
+    try {
+      await expect(createDriver({ transport }).open(null, {
+        ...options,
+        name: `${prefix}-first`,
+        windows: [{ panes: [{}, { split: "horizontal" }] }],
+      })).rejects.toThrow("injected split failure");
+      expect(siblingRef).toBeDefined();
+      expect(calls.filter((call) => call.verb === "list-sessions")).toHaveLength(1);
+      expect(calls.some((call) => call.verb === "kill-session")).toBe(false);
+      const { windows } = await rawTuiosCall(socket, "list-windows", { session: parentSession });
+      expect(windows.map((w) => w.window_id)).toEqual([decodeRef(siblingRef).windowId]);
+    } finally {
+      await rawTuiosCall(socket, "kill-session", { session: parentSession }).catch(() => {});
+    }
+  });
+
   const liveRaceTitle = localTuios.available
     ? "live tuios (Act-on 1): concurrent open into same absent parentSession succeeds with zero leftovers"
     : `live tuios (Act-on 1): concurrent parentSession open [skipped: ${localTuios.reason}]`;
@@ -4289,3 +4369,191 @@ describe("tuios driver real-tuios conformance on controller", () => {
     30_000,
   );
 });
+
+test("pane startup waits for the prompt after early output", async () => {
+  let polls = 0;
+  const sends = [];
+  const { transport } = createFakeTransport({
+    call(_host, verb) {
+      if (verb === "get-option") return { value: "auto" };
+      if (verb === "new-window") return { window_id: "slow" };
+      if (verb === "list-windows") return { shell: "zsh" };
+      if (verb === "get-window") {
+        polls += 1;
+        return polls >= 4 ? { revision: 1, at_prompt: true } : { revision: 1 };
+      }
+      if (verb === "send-text" || verb === "send-keys") sends.push({ verb, polls });
+      return {};
+    },
+  });
+  const driver = createDriver({ transport, timings: { readyPollMs: 1, shellSettleMs: 0 } });
+  await driver.open(null, {
+    name: "451-prompt", cwd: "/work", mode: "session", windows: [{ panes: [{ run: "echo ready" }] }],
+  });
+  expect(sends).toEqual([{ verb: "send-text", polls: 4 }, { verb: "send-keys", polls: 4 }]);
+});
+
+test("pane startup can depend on a sibling start command", async () => {
+  const submitted = [];
+  const { transport } = createFakeTransport({
+    call(_host, verb, params) {
+      if (verb === "new-window") return { window_id: "dependent" };
+      if (verb === "split-window") return { window_id: "producer" };
+      if (verb === "get-window") {
+        return { revision: 1, at_prompt: params.window === "producer" || submitted.includes("producer") };
+      }
+      if (verb === "send-keys" && params.keys === "Enter") submitted.push(params.window);
+      return {};
+    },
+  });
+  const driver = createDriver({ transport, timings: { readyPollMs: 1, promptTimeoutMs: 250 } });
+  await driver.open(null, {
+    name: "451-dependent", cwd: "/work", mode: "session",
+    windows: [{ panes: [{ run: "echo ready" }, { split: "horizontal", run: "touch ready" }] }],
+  });
+  expect(submitted).toEqual(["producer", "dependent"]);
+});
+
+test("pane startup keeps output settle for bash with no reported marks", async () => {
+  const { transport, calls } = createFakeTransport({
+    call(_host, verb) {
+      if (verb === "get-option") return { value: "auto" };
+      if (verb === "new-window") return { window_id: "unmarked" };
+      if (verb === "list-windows") return { shell: "bash" };
+      if (verb === "get-window") return { revision: 1 };
+      return {};
+    },
+  });
+  const driver = createDriver({ transport, timings: { shellSettleMs: 1, readyPollMs: 1, promptTimeoutMs: 100 } });
+  await driver.open(null, {
+    name: "451-unmarked", cwd: "/work", mode: "session", windows: [{ panes: [{ run: "echo ready" }] }],
+  });
+  expect(calls.filter(c => c.verb === "get-window").length).toBeGreaterThan(1);
+  expect(calls.filter(c => c.verb === "send-keys")).toHaveLength(1);
+});
+
+test("pane startup submits the command when a settle-path probe fails", async () => {
+  const { transport, calls } = createFakeTransport({
+    call(_host, verb) {
+      if (verb === "new-window") return { window_id: "unmarked" };
+      if (verb === "list-windows") return { shell: "bash" };
+      if (verb === "get-window") throw rpcError("internal", "probe failed");
+      return {};
+    },
+  });
+  const driver = createDriver({ transport, timings: { promptTimeoutMs: 30, readyPollMs: 1 } });
+  await driver.open(null, {
+    name: "451-unmarked", cwd: "/work", mode: "session", windows: [{ panes: [{ run: "echo ready" }] }],
+  });
+  expect(calls.filter(c => c.verb === "get-window")).toHaveLength(1);
+  expect(calls.filter(c => c.verb.startsWith("send-")).map(c => c.verb)).toEqual(["send-text", "send-keys"]);
+});
+
+test("pane startup timeout skips the stalled pane and keeps the empty window-mode parent", async () => {
+  const windows = new Set();
+  let parent = null;
+  const { transport, calls } = createFakeTransport({
+    call(_host, verb, params) {
+      if (verb === "get-option") return { value: "auto" };
+      if (verb === "new-session") {
+        parent = params.name;
+        return { session: parent, session_id: "p" };
+      }
+      if (verb === "list-sessions") {
+        return { sessions: parent ? [{ name: parent, id: "p", window_count: windows.size, attached: false }] : [] };
+      }
+      if (verb === "new-window" || verb === "split-window") {
+        const id = verb === "new-window" ? "ready" : "stalled";
+        windows.add(id);
+        return { window_id: id };
+      }
+      if (verb === "close-window") windows.delete(params.window);
+      if (verb === "kill-session" && params.session === parent) parent = null;
+      if (verb === "list-windows") return { shell: "zsh", windows: [] };
+      if (verb === "get-window") return { revision: 1, at_prompt: params.window === "ready" };
+      return {};
+    },
+  });
+  const driver = createDriver({ transport, timings: { promptTimeoutMs: 30, readyPollMs: 1, shellSettleMs: 0 } });
+  await expect(driver.open(null, {
+    name: "451-timeout", parentSession: "451-parent", cwd: "/work", mode: "window",
+    windows: [{ panes: [{ run: "echo first" }, { split: "horizontal", run: "echo second" }] }],
+  })).rejects.toThrow(/stalled.*no prompt mark.*30\s?ms/i);
+  expect(calls.filter(c => c.verb === "send-text" || c.verb === "send-keys").map(c => c.params.window)).toEqual(["ready", "ready"]);
+  expect(windows.size).toBe(0);
+  expect(parent).toBe("451-parent");
+  expect(calls.some((call) => call.verb === "kill-session")).toBe(false);
+});
+
+test("split honors a prompt mark in the daemon listing and closes only the stalled pane", async () => {
+  const { transport, calls } = createFakeTransport({
+    call(_host, verb) {
+      if (verb === "split-window") return { window_id: "child" };
+      if (verb === "get-window") return { window_id: "child" };
+      if (verb === "list-windows") {
+        return { shell: "bash", windows: [{ window_id: "parent", at_prompt: true }, { window_id: "child", at_prompt: false }] };
+      }
+      return {};
+    },
+  });
+  const driver = createDriver({ transport, timings: { promptTimeoutMs: 30, readyPollMs: 1 } });
+  const parent = encodeRef({ v: 1, kind: "pane", host: null, session: "451-existing", windowId: "parent", workspace: 1 });
+  await expect(driver.split(parent, { cwd: "/work", run: "echo ready" })).rejects.toThrow(/child.*30ms/);
+  expect(calls.filter(c => c.verb === "send-text" || c.verb === "send-keys" || c.verb === "kill-session")).toHaveLength(0);
+  expect(calls.filter(c => c.verb === "close-window").map(c => c.params.window)).toEqual(["child"]);
+});
+
+test.skipIf(!localTuios.available || process.platform === "win32")(
+  "live pane startup runs once after six seconds of shell startup",
+  async () => {
+    const name = `451-probe-slow-${randomBytes(5).toString("hex")}`;
+    const dir = await mkdtemp(join(tmpdir(), "451-probe-slow-"));
+    const socket = /** @type {string} */ (localTuios.socket);
+    const { transport } = createFakeTransport({
+      async call(_host, verb, params) {
+        // Use native zsh integration when available. Else use the bash
+        // fixture so the six-second profile runs regardless of the default shell.
+        if (verb === "new-window") {
+          const { session } = params;
+          const { shell } = await rawTuiosCall(socket, "list-windows", { session });
+          const { value } = await rawTuiosCall(socket, "get-option", { session, key: "shell.integration" });
+          if (shell !== "zsh" || value !== "auto") {
+            params = { ...params, command: ["/bin/bash", "--rcfile", join(dir, ".bashrc"), "-i"] };
+          }
+        }
+        return rawTuiosCall(socket, verb, params);
+      },
+    });
+    const driver = createDriver({ transport });
+    try {
+      const profile = [
+        "echo starting",
+        "sleep 6",
+        "read -r -t 1 input",
+        "touch ready",
+      ].join("\n");
+      await writeFile(join(dir, ".zshrc"), profile);
+      // Bash versions differ in their built-in integration. This profile reports
+      // a running command before sleeping and its first prompt afterward.
+      await writeFile(join(dir, ".bashrc"), [
+        "printf '\\033]133;C\\007'",
+        profile,
+        "PS1=$'\\[\\e]133;A\\a\\]ready> '",
+      ].join("\n"));
+      await driver.open(null, {
+        name, cwd: dir, env: { HOME: dir, ZDOTDIR: dir }, mode: "session", focus: false,
+        windows: [{ panes: [{ run: "echo ran >> runs && touch done" }] }],
+      });
+      const done = Bun.file(join(dir, "done"));
+      const deadline = Date.now() + 10_000;
+      while (!(await done.exists()) && Date.now() < deadline) await Bun.sleep(50);
+      expect(await Bun.file(join(dir, "ready")).exists()).toBe(true);
+      expect(await done.exists()).toBe(true);
+      expect(await Bun.file(join(dir, "runs")).text()).toBe("ran\n");
+    } finally {
+      const { sessions } = await rawTuiosCall(socket, "list-sessions");
+      if (sessions.some(s => s.name === name)) await rawTuiosCall(socket, "kill-session", { session: name });
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 45_000,
+);
