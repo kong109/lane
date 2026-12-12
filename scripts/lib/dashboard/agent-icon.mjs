@@ -7,36 +7,28 @@ import { PLAIN } from "./render-text.mjs";
  * @typedef {import("./render-format.mjs").State} State
  */
 
-/**
- * The symbol each agent kind shows where its logo cannot be drawn. Each is one
- * column wide and echoes the brand's mark without spelling its name.
- *
- * @type {ReadonlyMap<string, string>}
- */
-const SYMBOLS = new Map(Object.entries({
-  claude: "✳",
-  codex: "⬡",
-  opencode: "▣",
-  gemini: "✦",
-  agy: "⋂",
-  pi: "π",
-  omp: "⌥",
-  "kiro-cli": "◓",
-  vibe: "▚",
-  copilot: "⚇",
-  grok: "⊘",
-  muse: "∞",
+/** @type {ReadonlyMap<string, [string, string]>} Symbol and short label for each CLI. */
+const IDENTITIES = new Map(Object.entries({
+  claude: ["✳", "CC"],
+  codex: ["⬡", "CX"],
+  opencode: ["▣", "OC"],
+  gemini: ["✦", "G"],
+  agy: ["⋂", "AG"],
+  pi: ["π", "π"],
+  omp: ["⌥", "⌥"],
+  "kiro-cli": ["◓", "K"],
+  vibe: ["▚", "V"],
+  copilot: ["⚇", "CP"],
+  grok: ["⊘", "GK"],
+  muse: ["∞", "MU"],
 }));
-
-/** For a custom or missing kind. */
-const GENERIC_SYMBOL = "◇";
 
 /**
  * The grayscale theme and `NO_COLOR` both ask for no brand color.
  *
  * @param {State} state
  */
-function monochrome(state) {
+export function monochrome(state) {
   const theme = String(state.theme ?? state.config?.theme ?? "").toLowerCase().replace(/[^a-z]/g, "");
   return /^graphitecode(light|dark)?$/.test(theme) || Boolean(process.env.NO_COLOR);
 }
@@ -47,10 +39,9 @@ function monochrome(state) {
  * @returns {import("./render-text.mjs").Span[]} a dimmed generic symbol for a kind lane does not know
  */
 export function agentIconSpans(kind, { state, palette }) {
-  const symbol = SYMBOLS.get(kind ?? "");
-  const glyph = symbol ?? GENERIC_SYMBOL;
+  const key = kind ?? "";
+  const identity = IDENTITIES.get(key);
+  const glyph = identity?.[state.agentShortcodes ? 1 : 0] ?? "◇";
   if (monochrome(state)) return [[glyph, PLAIN]];
-  // Only a known kind reads AGENT_COLORS, so `constructor` never reaches a prototype.
-  const color = symbol === undefined ? palette.dimmed : AGENT_COLORS[/** @type {string} */ (kind)];
-  return [[glyph, color === undefined ? PLAIN : fg(color)]];
+  return [[glyph, fg(identity ? AGENT_COLORS[key] : palette.dimmed)]];
 }

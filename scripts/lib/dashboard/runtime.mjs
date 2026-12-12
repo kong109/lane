@@ -2,6 +2,8 @@ import { basename } from "node:path";
 import { normalizeGitPath } from "../git.mjs";
 import { LaneError } from "../errors.mjs";
 import { projectOf } from "../lanes.mjs";
+import { detectMux } from "../drivers/select.mjs";
+import { monochrome } from "./agent-icon.mjs";
 import { loadRexArt } from "./rex-art.mjs";
 import { agentImages } from "./agent-images.mjs";
 import { openPrompts, PROMPT_SERVICES, promptEvent, reconcilePin, selectedPrompt } from "./prompt-overlay.mjs";
@@ -233,6 +235,11 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
 
   const { config, prefs } = await modules.settings.loadSettings(context);
   const state = model.createModel(config, prefs, opts);
+  let displayMux = mux;
+  try {
+    displayMux ??= detectMux(context.env);
+  } catch {}
+  state.agentShortcodes = displayMux === "herdr" || displayMux === "tuios";
   state.loading = true;
 
   /** @type {(code: number) => void} */
@@ -352,6 +359,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     try {
       settle();
       const { width, height } = screen.size();
+      state.agentArt = monochrome(state) ? undefined : screen.icons;
       const { lines, hits, pageSize } = modules.render.render(state, width, height);
       frame = { hits, pageSize };
       state.pageSize = pageSize;
@@ -977,12 +985,13 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     throw err;
   }
 
-  modules.loadRexArt?.(context.env, state.theme?.endsWith("light")).then(icons => {
-    if (closed || !icons.size) return;
-    for (const [kind, png] of icons) screen.icons.set(kind, png);
-    state.agentArt = screen.icons;
-    requestRender();
-  });
+  if (!state.agentShortcodes) {
+    modules.loadRexArt?.(context.env, state.theme?.endsWith("light")).then(icons => {
+      if (closed || !icons.size) return;
+      for (const [kind, png] of icons) screen.icons.set(kind, png);
+      requestRender();
+    });
+  }
   ticker = setInterval(requestRender, t.tick);
   function acceptInput() {
     accepting = true;
