@@ -157,7 +157,7 @@ function scanOnHost({ cwd, isLocal, projects, roots, maybe = [], forgotten, wind
       if (wt.bare || wt.prunable || entries.has(id)) continue;
       if (!commits.has(wt.head)) commits.set(wt.head, inspectTip(repo, wt.head, target, times?.get(wt.head)));
       entries.set(id, {
-        path: wt.path, branch: wt.branch, main: wt.isMain, isDefaultBranch: wt.branch === base,
+        path: wt.path, mainPath: main.path, branch: wt.branch, main: wt.isMain, isDefaultBranch: wt.branch === base,
         project, minAgeSecs, ...inspect(wt), ...commits.get(wt.head),
       });
     }

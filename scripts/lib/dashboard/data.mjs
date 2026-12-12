@@ -25,6 +25,7 @@ import { laneStatus } from "../status.mjs";
  *
  * @typedef {DashboardRow & {
  *   id: string,
+ *   mainPath?: string,
  *   lane: Lane | null,
  *   mux: string | null,
  *   session: string | null,
@@ -338,7 +339,7 @@ function buildRows(host, facts, found, blocks, sight) {
     const live = sessions.find(s => s.seen) ?? sessions.find(s => s.open) ?? null;
     /** @type {Row} */
     const worktree = {
-      ...row,
+      ...row, mainPath: entry.mainPath,
       id: `w:${host}:${row.path}`, lane, mux: lane?.mux ?? scanMux, session: live?.session ?? lane?.session ?? null,
       cwd: null, title: "", elapsed: null, kind: kindOf(lane, live?.seen),
       current: lane !== null && sessions.some(s => sight.current(lane.mux, s.session)),

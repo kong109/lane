@@ -406,13 +406,25 @@ describe("kill and close confirmations", () => {
 });
 
 describe("remove", () => {
+  test("untracked remote rows cannot be removed individually or by cleanup", async () => {
+    const remote = row({ host: "box", record: "untracked", merged: "merged" });
+    const state = makeState({ worktrees: [MAIN, remote] });
+    const services = makeServices();
+    await openDialog(state, "remove", services);
+    expect(state.dialog).toBeNull();
+    expect(state.message).toContain("on 'box'");
+    await openDialog(state, "sweep", services);
+    expect(state.dialog.candidates).toEqual([]);
+    expect(services.calls.act).toEqual([]);
+  });
+
   test("removes a clean worktree after y and deletes the branch by default", async () => {
     const state = makeState();
     const services = makeServices();
     await openDialog(state, "remove", services);
     expect(state.dialog).toMatchObject({
       kind: "remove",
-      lines: ["Remove feat-a?", "", "Has unmerged commits.", "Branch will be deleted."],
+      lines: ["Remove feat-a?", "local · /repo__worktrees/feat-a", "Has unmerged commits.", "Branch will be deleted."],
       footer: "y remove  n cancel  k keep branch",
     });
     expect(await press(state, services, "y")).toEqual({ type: "refresh" });
@@ -428,7 +440,7 @@ describe("remove", () => {
     const services = makeServices();
     await openDialog(state, "remove", services);
     await press(state, services, "k");
-    expect(state.dialog.lines).toEqual(["Remove feat-a?", "", "Branch will be kept."]);
+    expect(state.dialog.lines).toEqual(["Remove feat-a?", "local · /repo__worktrees/feat-a", "Branch will be kept."]);
     expect(state.dialog.footer).toBe("y remove  n cancel  k delete branch");
     await press(state, services, "y");
     expect(services.calls.act[0].options).toEqual({ keepBranch: true, force: false });

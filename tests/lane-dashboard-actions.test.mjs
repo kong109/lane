@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { dashboardTerminal } from "./dashboard-terminal.mjs";
 import { defaultContext } from "../scripts/lib/context.mjs";
 import { act, capture, cleanCapture, GUIDE_URL, inputFor } from "../scripts/lib/dashboard/actions.mjs";
 import { pickApp, REFUSED_MESSAGE } from "../scripts/lib/dashboard/actions-rex.mjs";
@@ -881,6 +882,63 @@ describe("jump to a worktree", () => {
     });
   }, 30000);
 });
+
+test("add, close, reopen and remove a linked checkout via the terminal", async () => {
+  await withTempDir(async tmp => {
+    const repo = await initRepo(join(tmp, "app"));
+    const wt = join(tmp, "app__worktrees", "topic");
+    const { ctx, driver } = makeContext({ root: tmp, cwd: repo });
+    await writeFile(join(ctx.dirs.config, "config.yaml"), "dashboard:\n  close_on_jump: false\n");
+    const exec = ctx.local.exec;
+    ctx.local = {
+      ...ctx.local,
+      exec(argv, opts) {
+        if (["rex", "gh"].includes(argv[0])) return Promise.resolve({ code: 1, stdout: "", stderr: "offline" });
+        return exec(argv, opts);
+      },
+    };
+    await dashboardTerminal(ctx, { tab: "worktrees" }, async ({ type, see }) => {
+      await see("primary checkout");
+      type("a");
+      await see("Add Worktree");
+      type("topic\r");
+      await see("Created 'topic'");
+      expect(branchExists(repo, "topic")).toBe(true);
+      expect(driver.calls.open[0].opts.focus).toBe(false);
+      type("ff");
+      await see("Linked only");
+      await see("topic");
+      type("c");
+      await see("Close Window");
+      type("n");
+      await see("Close Window", false);
+      const initial = await readLane(ctx.local, wt);
+      expect(await driver.alive(initial.session)).toBe(true);
+      type("cy");
+      await see("Closed 'topic'");
+      expect(await driver.alive(initial.session)).toBe(false);
+      expect(existsSync(wt)).toBe(true);
+      expect(branchExists(repo, "topic")).toBe(true);
+      type("\r");
+      await see("Opened 'topic'");
+      expect(await driver.alive((await readLane(ctx.local, wt)).session)).toBe(true);
+      type("r");
+      await see("Remove topic?");
+      type("n");
+      await see("Remove topic?", false);
+      expect(existsSync(wt)).toBe(true);
+      type("r");
+      await see("Branch will be deleted");
+      type("k");
+      await see("Branch will be kept");
+      type("y");
+      await see("Removed 'topic'");
+    });
+    expect(existsSync(wt)).toBe(false);
+    expect(branchExists(repo, "topic")).toBe(true);
+    expect(existsSync(repo)).toBe(true);
+  });
+}, 30000);
 
 describe("add", () => {
   test("creates a lane in the row's project without leaving the dashboard", async () => {

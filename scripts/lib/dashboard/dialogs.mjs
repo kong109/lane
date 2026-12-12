@@ -373,7 +373,7 @@ const closeWindow = confirmation({
   title: "Close Window",
   verb: "close",
   refuse(row, name) {
-    if (row.main) return "The main worktree has no window to close.";
+    if (row.main) return "Use the multiplexer to close a window on the main worktree.";
     return row.window === false ? `No window is open for '${name}'.` : null;
   },
   ask: (_row, name) => [`Close the window for '${name}'?`, "The worktree and its branch stay."],
@@ -383,6 +383,11 @@ const closeWindow = confirmation({
     failed: `Failed to close window for '${name}'`,
   }),
 });
+
+/** @param {Row} row */
+function untrackedRemote(row) {
+  return row.host !== "local" && row.record === "untracked";
+}
 
 const REMOVING = new WeakMap();
 
@@ -453,6 +458,7 @@ const remove = {
     if (!row) return null;
     const name = nameOf(row);
     if (row.main) return deny(state, "This is the primary checkout. Only linked worktrees can be removed.");
+    if (untrackedRemote(row)) return deny(state, `Manage this untracked worktree on '${plain(row.host)}'.`);
     if (removing(state).has(row.id)) return deny(state, `Already removing '${name}'.`);
     const dirty = await isDirty(services, row);
     return {
@@ -482,7 +488,8 @@ const remove = {
     const branch = row.branch === null
       ? "Detached HEAD, no branch to delete."
       : dialog.keepBranch ? "Branch will be kept." : "Branch will be deleted.";
-    dialog.lines = [`Remove ${dialog.name}?`, "", ...warnings, branch];
+    const location = `${plain(row.host)} · ${plain(row.path)}`;
+    dialog.lines = [`Remove ${dialog.name}?`, location, ...warnings, branch];
     const confirm = !needsForce(dialog) ? "y remove" : dialog.armed ? "y confirm force" : "f force";
     dialog.footer = `${confirm}  n cancel  k ${dialog.keepBranch ? "delete" : "keep"} branch`;
   },
@@ -579,7 +586,7 @@ function sweepCandidates(state, services) {
   const current = holdsCwd(services);
   const rows = (state.snapshot?.worktrees ?? []).filter((row) =>
     (!state.project || row.project === state.project) &&
-    !row.main && !onTrunk(row) && !row.kept && row.record !== "foreign" &&
+    !row.main && !onTrunk(row) && !row.kept && row.record !== "foreign" && !untrackedRemote(row) &&
     !removing(state).has(row.id) && !current(row) && sweepReason(row));
   const manyProjects = new Set(rows.map((row) => row.project)).size > 1;
   return rows.map((row) => {

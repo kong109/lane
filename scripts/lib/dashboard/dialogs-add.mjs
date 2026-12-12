@@ -39,9 +39,14 @@ const FOOTERS = {
   base: "Tab complete  Enter set base",
 };
 
+/** @param {Row} a @param {Row} b */
+function sameClone(a, b) {
+  return a.host === b.host && a.project === b.project
+    && (!a.mainPath || !b.mainPath || a.mainPath === b.mainPath);
+}
+
 /**
- * The row whose project and host a new worktree joins: the project's main worktree when the
- * snapshot has it, else the row under the cursor.
+ * Prefer the primary checkout of the selected clone when it is in the snapshot.
  * @param {any} state
  * @returns {Row | null}
  */
@@ -49,7 +54,7 @@ function anchorOf(state) {
   const worktrees = state.snapshot?.worktrees ?? [];
   const row = selected(state) ?? worktrees.find((w) => !state.project || w.project === state.project);
   if (!row) return null;
-  return worktrees.find((w) => w.main && w.project === row.project && w.host === row.host) ?? row;
+  return worktrees.find((w) => w.main && sameClone(w, row)) ?? row;
 }
 
 /** @param {string} text */
@@ -216,7 +221,7 @@ export const add = {
     const branches = await listBranches(services, anchor);
     if (!branches) return deny(state, "Failed to list branches.");
     const siblings = (state.snapshot?.worktrees ?? [])
-      .filter((w) => w.project === anchor.project && w.host === anchor.host);
+      .filter((w) => sameClone(w, anchor));
     return {
       kind: "add",
       title: "",

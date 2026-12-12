@@ -475,7 +475,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
       show(snapshot);
       const warnings = snapshot.warnings ?? [];
       if (warnings.some(warning => !previousWarnings.has(warning))) {
-        say(warnings.length === 1 ? warnings[0] + " · W details" : warnings.length + " scan warnings · W details");
+        say(warnings.length === 1 ? "W details · " + warnings[0] : warnings.length + " scan warnings · W details");
       }
       previousWarnings = new Set(warnings);
     } catch (err) {

@@ -5,6 +5,7 @@ import { branchList } from "../git.mjs";
  * @typedef {import("../types.mjs").Io} Io
  * @typedef {import("../dashboard-table.mjs").DashboardRow & {
  *   id: string,
+ *   mainPath?: string,
  *   lane: import("../types.mjs").Lane | null,
  *   mux: string | null,
  *   session: string | null,
