@@ -1774,7 +1774,7 @@ export function createDriver(deps = {}) {
     const at = now().getTime();
     let cached = labelSnapshots.get(hostKey(host));
     if (!cached || at - cached.at >= timings.labelCacheMs) {
-      cached = { at, read: readSnapshot(host).catch(() => null) };
+      cached = { at, read: readSnapshot(host, { signal: AbortSignal.timeout(2_000) }).catch(() => null) };
       labelSnapshots.set(hostKey(host), cached);
     }
     return cached.read;
@@ -3320,10 +3320,10 @@ export function createDriver(deps = {}) {
       return raw;
     },
 
-    async status(session) {
+    async status(session, opts) {
       const ref = decodeRef(session);
       const seen = await readStatus(ref);
-      return seen && { ...seen, ...(await paneNames(ref)) };
+      return opts?.names && seen ? { ...seen, ...(await paneNames(ref)) } : seen;
     },
 
     async watch(session, onChange, signal) {

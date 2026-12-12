@@ -2252,7 +2252,7 @@ export function createDriver(deps = {}) {
     let cached = workspaceReads.get(key);
     if (!cached || at - cached.at >= timings.labelCacheMs) {
       const read = transport
-        .call(host, "list-workspaces", { session }, { timeoutMs: timings.commandTimeoutMs })
+        .call(host, "list-workspaces", { session }, { timeoutMs: Math.min(timings.commandTimeoutMs, 2_000) })
         .then(extractWorkspaces, () => []);
       cached = { at, read };
       workspaceReads.set(key, cached);
@@ -3423,8 +3423,8 @@ export function createDriver(deps = {}) {
       }
     },
 
-    async status(session) {
-      return readStatus(decodeRef(session), { names: true });
+    async status(session, opts) {
+      return readStatus(decodeRef(session), opts);
     },
 
     async watch(session, onChange, signal) {

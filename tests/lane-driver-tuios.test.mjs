@@ -1824,7 +1824,6 @@ describe("tuios driver fake-transport unit tests (all 19 methods, local & remote
       now: "2025-10-09T08:53:22.000Z",
       title: "Agent Pane",
       app: "claude",
-      sessionName: "main",
     });
 
     statePayload = {
@@ -2807,11 +2806,13 @@ describe("tuios driver session and tab names", () => {
     });
     const driver = createDriver({ transport, env: {}, now: () => new Date(clockMs) });
     const namesOf = async (windowId, session = windows[windowId].session) => {
-      const seen = await driver.status(encodeRef({ v: 1, kind: "window", host: null, session, windowId, workspace: 1 }));
+      const seen = await driver.status(encodeRef({ v: 1, kind: "window", host: null, session, windowId, workspace: 1 }), { names: true });
       return { sessionName: seen?.sessionName, tabName: seen?.tabName };
     };
     const listed = () => calls.filter((c) => c.verb === "list-workspaces").map((c) => c.params.session);
 
+    await driver.status(encodeRef({ v: 1, kind: "window", host: null, session: "main", windowId: "named", workspace: 1 }));
+    expect(listed()).toEqual([]);
     expect(await namesOf("named")).toEqual({ sessionName: "main", tabName: "review" });
     expect(await namesOf("sibling")).toEqual({ sessionName: "main", tabName: "review" });
     expect(await namesOf("windowOnly")).toEqual({ sessionName: "main", tabName: "worker" });

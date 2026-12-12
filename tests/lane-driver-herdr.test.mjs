@@ -2555,14 +2555,16 @@ describe("Herdr driver status & watch behavior", () => {
       return reply({ agent: { agent_status: "working", state_change_seq: 1 } });
     });
     const driver = createDriver({ transport, env: {}, now: () => new Date(clockMs) });
-    const statusOf = (paneId) =>
-      driver.status(encodeRef({ v: 1, kind: "window", host: null, workspaceId: "ws-1", tabId: "tab-1", paneId }));
+    const statusOf = (paneId, names = true) =>
+      driver.status(encodeRef({ v: 1, kind: "window", host: null, workspaceId: "ws-1", tabId: "tab-1", paneId }), { names });
     const namesOf = async (paneId) => {
       const seen = await statusOf(paneId);
       return { sessionName: seen?.sessionName, tabName: seen?.tabName };
     };
     const snapshots = () => calls.filter((c) => stripPrefix(c.args)[0] === "api").length;
 
+    expect(await statusOf("named", false)).not.toHaveProperty("sessionName");
+    expect(snapshots()).toBe(0);
     expect(await namesOf("unnamed-tab")).toEqual({ sessionName: "api", tabName: undefined });
     expect(await namesOf("named")).toEqual({ sessionName: "api", tabName: "review" });
     expect(await namesOf("moved")).toEqual({ sessionName: "api", tabName: "review" });
