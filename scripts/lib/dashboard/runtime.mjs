@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { normalizeGitPath } from "../git.mjs";
 import { LaneError } from "../errors.mjs";
 import { projectOf } from "../lanes.mjs";
+import { loadRexArt } from "./rex-art.mjs";
 import { agentImages } from "./agent-images.mjs";
 import { loadSettings, saveSettings } from "./settings.mjs";
 
@@ -21,6 +22,7 @@ import { loadSettings, saveSettings } from "./settings.mjs";
  * The sibling modules the runtime drives. `runDashboard` loads the real ones, and a test passes its own.
  *
  * @typedef {object} Modules
+ * @property {typeof loadRexArt} [loadRexArt]
  * @property {{ loadSettings: Function, saveSettings: Function }} settings
  * @property {{ createModel: Function, setSnapshot: Function, updateRows: Function, preferences: Function, recordJump: Function, helpCommands: Function, commands: Function, handleEvent: Function, hitAt: Function }} model
  * @property {{ render: (state: any, width: number, height: number) => { lines: string[], hits: Hit[], pageSize: number } }} render
@@ -198,7 +200,7 @@ export async function runDashboard(context, opts = {}) {
   return runDashboardWith(
     context,
     opts,
-    { settings: { loadSettings, saveSettings }, model, render, data, metadata, actions, diff, dialogs, input: decoder },
+    { loadRexArt, settings: { loadSettings, saveSettings }, model, render, data, metadata, actions, diff, dialogs, input: decoder },
     {
       input,
       output,
@@ -931,13 +933,11 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     throw err;
   }
 
-  if (context.env?.REX_BLOCK || context.env?.LANE_REX_ORIGIN_BLOCK) {
-    import("./rex-art.mjs").then(({ loadRexArt }) => loadRexArt(context.env, state.theme?.endsWith("light")))
-      .then(icons => {
-        for (const [kind, png] of icons) screen.icons.set(kind, png);
-        requestRender();
-      }).catch(() => {});
-  }
+  modules.loadRexArt?.(context.env, state.theme?.endsWith("light")).then(icons => {
+    if (closed || !icons.size) return;
+    for (const [kind, png] of icons) screen.icons.set(kind, png);
+    requestRender();
+  });
   ticker = setInterval(requestRender, t.tick);
   later(t.typeahead, () => {
     accepting = true;
