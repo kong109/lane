@@ -57,8 +57,9 @@ jobs:
           mkdir "$scratch/home"
           git archive --format=tar.gz --prefix=lane/ -o "$scratch/lane.tar.gz" HEAD
           version=$(node -p 'require("./package.json").version')
-          HOME="$scratch/home" XDG_DATA_HOME="$scratch/data" LANE_INSTALL_ARCHIVE="$scratch/lane.tar.gz" \
-            sh install.sh --version "v$version"
+          REX_CONFIG="$scratch/home/rex/init.lua" HOME="$scratch/home" XDG_DATA_HOME="$scratch/data" LANE_INSTALL_ARCHIVE="$scratch/lane.tar.gz" \
+            sh install.sh --version "v$version" --rex
+          grep -F 'rex.bind("shift+cmd+k", "lane_dashboard")' "$scratch/home/rex/init.lua"
           launcher="$scratch/home/.local/bin/lane"
           "$launcher" --version
           "$launcher" --help
@@ -75,6 +76,7 @@ jobs:
           [void][IO.Directory]::CreateDirectory($scratch)
           try {
               $env:USERPROFILE = $scratch
+              $env:REX_CONFIG = Join-Path $scratch 'rex/init.lua'
               $env:LOCALAPPDATA = Join-Path $scratch 'data'
               $env:LANE_INSTALL_ARCHIVE = Join-Path $scratch 'lane.zip'
               node.exe --version
@@ -82,7 +84,8 @@ jobs:
               git archive --format=zip --prefix=lane/ -o $env:LANE_INSTALL_ARCHIVE HEAD
               if ($LASTEXITCODE -ne 0) { throw 'Could not archive the checked-out revision.' }
               $version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
-              & ./install.ps1 -Version "v$version"
+              & ./install.ps1 -Version "v$version" -Rex
+              if (-not (Select-String -LiteralPath $env:REX_CONFIG -SimpleMatch 'rex.bind("shift+cmd+k", "lane_dashboard")')) { throw 'Rex shortcut missing.' }
               if ($LASTEXITCODE -ne 0) { throw 'The installer failed.' }
 
               $launcher = Join-Path $scratch '.local/bin/lane.cmd'

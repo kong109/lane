@@ -72,9 +72,8 @@ async function startRex(rexBin) {
   );
   for (const dir of Object.values(dirs)) mkdirSync(dir);
 
-  // The opt-in a user makes: the file beside init.lua, and one require line.
   copyFileSync(LUA, join(dirs.config, "lane-dashboard.lua"));
-  writeFileSync(join(dirs.config, "init.lua"), 'require("lane-dashboard")\n');
+  writeFileSync(join(dirs.config, "init.lua"), 'require("lane-dashboard")\nrex.bind("shift+cmd+k", "lane_dashboard")\n');
 
   const fakeLane = join(root, "fake-lane");
   writeFileSync(join(root, "fake-lane.mjs"), FAKE_LANE);
@@ -206,13 +205,11 @@ describe.skipIf(rexBin === null)("Rex dashboard layer (needs the rex CLI)", () =
     await rex?.stop();
   });
 
-  test('require("lane-dashboard") defines the action and binds shift+cmd+d to it', () => {
+  test('require("lane-dashboard") defines the action without taking the Split Down shortcut', () => {
     const keymap = JSON.parse(rex.cli(["keymap", "--json"]).stdout);
 
     expect(keymap.diagnostics).toEqual([]);
-    expect(keymap.bindings.map(({ keys, action }) => ({ keys, action }))).toEqual([
-      { keys: ["shift+cmd+d"], action: "lane_dashboard" },
-    ]);
+    expect(keymap.bindings.map(({ keys, action }) => ({ keys, action }))).toEqual([{ keys: ["shift+cmd+k"], action: "lane_dashboard" }]);
     const action = keymap.actions.find(({ name }) => name === "lane_dashboard");
     expect(action).toMatchObject({ kind: "lua", title: "Lane: Open Dashboard", category: "Lane" });
     expect(action.args.properties).toEqual({ args: { type: "array" } });

@@ -1,5 +1,8 @@
 param(
     [string]$Version,
+    [switch]$Rex,
+    [switch]$NoRex,
+    [switch]$PromptHooks,
     [switch]$Force
 )
 
@@ -79,6 +82,9 @@ try {
     $installArgs = @($source)
     if ($Version) { $installArgs += $Version }
     if ($Force) { $installArgs += '--force' }
+    if ($NoRex) { $installArgs += '--no-rex' }
+    if ($Rex) { $installArgs += '--rex' }
+    if ($PromptHooks) { $installArgs += '--prompt-hooks' }
     & $nodePath $installer @installArgs
     exit $LASTEXITCODE
 } catch {

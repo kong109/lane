@@ -277,12 +277,38 @@ function helper() {
       .map(record => ({ text: record.text, timestamp: typeof record.ts === "number" ? time(record.ts * 1000) : null }));
   }
 
+  /** Read only the active agent's pane on this host. */
+  function hookEvents({ kind, pane, pid }, levels) {
+    if (!Array.isArray(pane) || !pane[1] || !/^[a-z][a-z0-9-]*$/.test(kind)) return [];
+    const home = os.homedir();
+    if (!fs.existsSync(path.join(home, ".local", "share", "lane", "prompt-hooks", kind + ".enabled"))) return [];
+    const key = require("node:crypto").createHash("sha256").update(JSON.stringify([kind, ...pane])).digest("hex");
+    const file = path.join(home, ".local", "state", "lane", "prompt-hooks", key + ".json");
+    if (!fs.existsSync(file)) return [];
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.size > MAX_REPLY) return [];
+    const { events, pids, owner } = JSON.parse(slice(file, 0, stat.size));
+    if (!Array.isArray(events) || !Array.isArray(pids)) return [];
+    if (pid && !pids.includes(pid)) return [];
+    if (!pid || pane[0] === "tmux") {
+      // The pane shell can outlive many agents.
+      if (!Number.isInteger(owner) || owner < 2 || !pids.includes(owner)) return [];
+      try { process.kill(owner, 0); } catch { return []; }
+    }
+    const since = Math.max(Date.now() - 7 * 86400000, (levels[0]?.[0]?.startMs ?? 0) - START_SLACK_MS);
+    return events.filter(event => typeof event?.text === "string" && Number.isFinite(event.timestamp) && event.timestamp >= since);
+  }
+
   const events = [];
   try {
     const request = JSON.parse(Buffer.from(process.argv.slice(1).join(""), "base64").toString("utf8"));
     const sources = { claude, codex };
-    if (Number.isInteger(request.pid) && request.pid > 1 && Object.hasOwn(sources, request.kind)) {
-      const found = sources[/** @type {keyof typeof sources} */ (request.kind)](family(request.pid));
+    const hasPid = Number.isInteger(request.pid) && request.pid > 1;
+    if (hasPid || request.pane) {
+      const levels = hasPid ? family(request.pid) : [];
+      const source = hasPid && Object.hasOwn(sources, request.kind) && sources[request.kind];
+      const native = source ? source(levels) : [];
+      const found = native.length ? native : hookEvents(request, levels);
       let size = 0;
       for (const event of found.slice(-MAX_EVENTS).reverse()) {
         const text = event.text.slice(0, MAX_TEXT);

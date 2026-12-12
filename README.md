@@ -18,6 +18,8 @@ powershell -NoProfile -Command "Invoke-Expression (Invoke-WebRequest -UseBasicPa
 
 The installers select the latest published GitHub release. To pin a release, pass `--version v0.1.0` to `sh install.sh` or `-Version v0.1.0` to `install.ps1`. Add `~/.local/bin` to your `PATH` if needed. Use `lane --version` to see the version and location that your launcher runs.
 
+If Rex is installed, Lane adds a floating dashboard on **Shift+Cmd+K**. Run `rex config reload` to load it. Use `--no-rex` or `-NoRex` to skip this integration, or `--rex` or `-Rex` to install it before Rex is on your path. [Prompt history recording](docs/dashboard.md#optional-prompt-recording) is optional and stores plaintext prompts on the agent host. Enable it with `lane prompt-hooks install`.
+
 ## Requirements
 
 - Node.js 20.3.0 or later and Git. Use the GitHub CLI for pull request operations.
@@ -41,30 +43,31 @@ lane status example
 <!-- commands:start -->
 
 ```text
-  add          Create a new worktree and open its multiplexer window or session
-  capture      Capture terminal output from a running agent
-  close        Close a worktree's multiplexer session (keeps the worktree and branch)
-  completions  Generate shell completions
-  config       Manage global configuration
-  dashboard    Show worktrees and lane activity across projects and hosts.
-  init         Generate example .lane.yaml configuration file
-  list, ls     List lanes and worktrees for the current repository.
-  merge        Merge a lane branch into its base branch and clean up.
-  open         Open a multiplexer session for an existing worktree.
-  path         Print the filesystem path of a lane worktree.
-  reap-agents  Exit tracked agent processes older than a configured age
-  rebase       Rebase a worktree branch onto its base branch
-  remote       Manage remote hosts and lanes running on them.
-  remove, rm   Remove worktrees, their sessions, and their branches
-  rename       Rename a lane, its branch, and its session.
-  resurrect    Restore a lane's multiplexer session and resume its agent.
-  run          Run a command in a worktree's window (pass command after --).
-  send         Send a prompt or instruction to a running agent.
-  shell        Open an interactive shell session in a remote lane's worktree
-  status       Query agent status for worktrees
-  sync-files   Re-apply file operations (copy/symlink) to worktrees
-  wait         Wait for agents to reach a target status
-  worktrees    Report or prune stale worktrees across hosts.
+  add           Create a new worktree and open its multiplexer window or session
+  capture       Capture terminal output from a running agent
+  close         Close a worktree's multiplexer session (keeps the worktree and branch)
+  completions   Generate shell completions
+  config        Manage global configuration
+  dashboard     Show worktrees and lane activity across projects and hosts.
+  init          Generate example .lane.yaml configuration file
+  list, ls      List lanes and worktrees for the current repository.
+  merge         Merge a lane branch into its base branch and clean up.
+  open          Open a multiplexer session for an existing worktree.
+  path          Print the filesystem path of a lane worktree.
+  prompt-hooks  Install, check or remove local prompt history hooks for the dashboard.
+  reap-agents   Exit tracked agent processes older than a configured age
+  rebase        Rebase a worktree branch onto its base branch
+  remote        Manage remote hosts and lanes running on them.
+  remove, rm    Remove worktrees, their sessions, and their branches
+  rename        Rename a lane, its branch, and its session.
+  resurrect     Restore a lane's multiplexer session and resume its agent.
+  run           Run a command in a worktree's window (pass command after --).
+  send          Send a prompt or instruction to a running agent.
+  shell         Open an interactive shell session in a remote lane's worktree
+  status        Query agent status for worktrees
+  sync-files    Re-apply file operations (copy/symlink) to worktrees
+  wait          Wait for agents to reach a target status
+  worktrees     Report or prune stale worktrees across hosts.
 ```
 
 <!-- commands:end -->

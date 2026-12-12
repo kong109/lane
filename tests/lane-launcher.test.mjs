@@ -79,11 +79,12 @@ function installFixture({ real = false } = {}) {
   const setVersion = (version) =>
     writeFileSync(join(source, "package.json"), JSON.stringify({ name: "lane", version }));
   setVersion(version);
-  const env = { ...process.env, HOME: home, XDG_DATA_HOME: data, USERPROFILE: home, LOCALAPPDATA: data };
+  const init = join(home, "rex", "init.lua");
+  const env = { ...process.env, REX_CONFIG: init, HOME: home, XDG_DATA_HOME: data, USERPROFILE: home, LOCALAPPDATA: data };
   const install = (...args) => spawnSync("node", [
     join(root, "scripts", "install-release.mjs"), source, ...args,
   ], { ...commandOptions, env });
-  return { data, launcher, setVersion, install };
+  return { data, launcher, setVersion, install, init };
 }
 
 test("the repository launchers identify themselves on the second line", () => {
@@ -335,4 +336,42 @@ test("lane.mjs reports an error and exits non-zero when main never settles", () 
   const settled = run("async () => 0");
   expect(settled.status).toBe(0);
   expect(settled.stderr).toBe("");
+});
+
+test("Lane installs one Rex action, leaving the shortcut editable across updates", () => {
+  const { install, init } = installFixture({ real: true });
+  const lua = join(dirname(init), "lane-dashboard.lua");
+  mkdirSync(dirname(init));
+  const before = 'require("keymaps")';
+  writeFileSync(init, before);
+  expect(install("--no-rex").status).toBe(0);
+  expect(existsSync(lua)).toBe(false);
+  expect(install().status).toBe(0);
+  const config = readFileSync(init, "utf8");
+  expect(config).toBe(before + '\nrequire("lane-dashboard")\nrex.bind("shift+cmd+k", "lane_dashboard")\n');
+  expect(readFileSync(lua, "utf8")).toContain('name = "lane_dashboard"');
+  const edited = config.replace("shift+cmd+k", "ctrl+shift+l");
+  writeFileSync(init, edited);
+  expect(install().status).toBe(0);
+  expect(readFileSync(init, "utf8")).toBe(edited);
+  writeFileSync(lua, "-- custom");
+  expect(install("--rex").status).toBe(0);
+  expect(readFileSync(lua, "utf8")).toBe("-- custom");
+});
+
+test("an existing Rex shortcut stays assigned to its action", () => {
+  const { install, init } = installFixture({ real: true });
+  mkdirSync(dirname(init));
+  const existing = 'rex.bind("cmd+shift+k", "custom")\r\n';
+  writeFileSync(init, existing);
+  expect(install().status).toBe(0);
+  expect(readFileSync(init, "utf8")).toBe(existing + 'require("lane-dashboard")\r\n');
+});
+
+test("reinstall fills in the missing Rex module and binding beside an existing require", () => {
+  const { install, init } = installFixture({ real: true });
+  mkdirSync(dirname(init));
+  writeFileSync(init, 'require("lane-dashboard")\n');
+  expect(install("--rex").status).toBe(0);
+  expect(readFileSync(init, "utf8")).toBe('require("lane-dashboard")\nrex.bind("shift+cmd+k", "lane_dashboard")\n');
 });

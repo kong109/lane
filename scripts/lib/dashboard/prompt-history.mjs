@@ -5,6 +5,7 @@ import { stripVTControlCharacters } from "node:util";
 import { CAPTURE_LINES, cleanCapture } from "./actions.mjs";
 import { knownKind, rexCall, rexTarget } from "./data-rex.mjs";
 import { tmuxCall, tmuxTarget } from "./data-tmux.mjs";
+import { KNOWN_AGENT_KINDS } from "../agents.mjs";
 import { PROMPT_HELPER_SCRIPT } from "./prompt-history-helper.mjs";
 
 /**
@@ -289,12 +290,24 @@ function safeText(text) {
  * @returns {Promise<PromptEvent[]>}
  */
 async function recordedPrompts(context, row) {
-  if (row.kind !== "claude" && row.kind !== "codex") return [];
+  if (!KNOWN_AGENT_KINDS.includes(row.kind)) return [];
   const host = row.host || "local";
+  const session = row.session;
   const pid = await paneProcess(context, row, host);
-  if (!Number.isInteger(pid)) return [];
+  let id;
+  if (row.mux === "rex" || row.mux === "tmux") {
+    if (!Number.isInteger(pid)) return [];
+    id = row.mux === "rex" ? rexTarget(session)?.blockId : tmuxTarget(session)?.paneId;
+  } else if (row.mux === "herdr") {
+    id = (await import("../drivers/herdr.mjs")).decodeRef(session).paneId;
+  } else if (row.mux === "tuios") {
+    const panes = (await import("../drivers/tuios.mjs")).decodeRef(session).paneIds;
+    if (panes?.length === 1) id = panes[0];
+  }
+  if (!id) return [];
+  const pane = [row.mux, id];
   const io = host === "local" ? context.local : await context.ioFor(host, /** @type {any} */ (row.mux));
-  const request = Buffer.from(JSON.stringify({ kind: row.kind, pid }), "utf8").toString("base64");
+  const request = Buffer.from(JSON.stringify({ kind: row.kind, pid, pane }), "utf8").toString("base64");
   const res = await io.exec(["node", "-e", PROMPT_HELPER_SCRIPT, "--", request], { timeoutMs: TIMEOUT_MS });
   /** @type {PromptEvent[]} */
   const events = JSON.parse(res.stdout).events;
