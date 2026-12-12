@@ -1992,9 +1992,9 @@ export function createDriver(deps = {}) {
    * @param {string | null} host
    * @param {Record<string, any>} snapshot
    * @param {OpenOpts} opts
-   * @returns {{ kind: "existing", workspaceId: string } | { kind: "create", label: string }}
+   * @returns {Promise<{ kind: "existing", workspaceId: string } | { kind: "create", label: string }>}
    */
-  function resolveWindowWorkspace(host, snapshot, opts) {
+  async function resolveWindowWorkspace(host, snapshot, opts) {
     const workspaces = selectableWorkspaces(host, snapshot);
     if (typeof opts.parentSession === "string" && opts.parentSession.length > 0) {
       const existing = workspaces.find(
@@ -2009,15 +2009,16 @@ export function createDriver(deps = {}) {
     if (opts.group) {
       let callerTabLabel = null;
       let callerWorkspaceLabel = null;
-      if (host === null) {
+      if (host === null || env.HERDR_TAB_ID) {
+        const origin = host === null ? snapshot : await readSnapshot(null).catch(() => ({}));
         const wsEnv = typeof env.HERDR_WORKSPACE_ID === "string" ? env.HERDR_WORKSPACE_ID.trim() : "";
         const tabEnv = typeof env.HERDR_TAB_ID === "string" ? env.HERDR_TAB_ID.trim() : "";
-        if (wsEnv) {
+        if (host === null && wsEnv) {
           const wsObj = workspaces.find((w) => isPlainObject(w) && w.workspace_id === wsEnv);
           if (typeof wsObj?.label === "string") callerWorkspaceLabel = wsObj.label;
         }
         if (tabEnv) {
-          const tabObj = (Array.isArray(snapshot.tabs) ? snapshot.tabs : []).find(
+          const tabObj = (Array.isArray(origin.tabs) ? origin.tabs : []).find(
             (t) => isPlainObject(t) && t.tab_id === tabEnv,
           );
           if (typeof tabObj?.label === "string") callerTabLabel = tabObj.label;
@@ -3050,7 +3051,7 @@ export function createDriver(deps = {}) {
           }
         } else {
           const snapshot = await readSnapshot(host);
-          const target = resolveWindowWorkspace(host, snapshot, opts);
+          const target = await resolveWindowWorkspace(host, snapshot, opts);
           if (target.kind === "existing") {
             workspaceId = target.workspaceId;
             await createTabWindow(opts.windows[0], opts.name, Boolean(opts.focus));

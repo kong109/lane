@@ -113,6 +113,7 @@
  * @property {"window" | "session"} mode
  * @property {"after_current" | "rightmost"} windowPlacement
  * @property {"none" | "source_tab"} sessionGrouping
+ * @property {"none" | "source_tab"} remoteSessionGrouping
  * @property {string} windowPrefix
  * @property {string | null} defaultSession
  * @property {boolean} promptFileOnly

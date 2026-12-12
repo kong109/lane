@@ -677,6 +677,7 @@ describe("2. Library & driver exports", () => {
           "mode",
           "windowPlacement",
           "sessionGrouping",
+          "remoteSessionGrouping",
           "windowPrefix",
           "defaultSession",
           "promptFileOnly",

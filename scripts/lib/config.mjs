@@ -132,7 +132,7 @@ export const EXAMPLE_PROJECT_CONFIG = `# lane project configuration (.lane.yaml)
 # Multiplexer mode: session (default) or window.
 # mode: session
 
-# How lanes group into sessions: none (default) or source_tab.
+# Session grouping defaults to none locally and source_tab for remote lanes.
 # session_grouping: source_tab
 
 # Session to return to when a managed session closes (session mode only).
@@ -1606,6 +1606,7 @@ async function normalizeConfig(merged, ctx) {
     mode: merged.mode ?? "session",
     windowPlacement: merged.window_placement ?? "after_current",
     sessionGrouping: merged.session_grouping ?? "none",
+    remoteSessionGrouping: merged.session_grouping ?? (defaultSession || merged.mode === "session" ? "none" : "source_tab"),
     windowPrefix,
     defaultSession,
     promptFileOnly: merged.prompt_file_only ?? false,

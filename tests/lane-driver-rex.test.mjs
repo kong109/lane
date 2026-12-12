@@ -1279,6 +1279,52 @@ describe("Rex driver fake-transport unit tests (all 19 methods, local & remote)"
     ]);
   });
 
+  test("remote windows use the local originating tab, then reuse its remote session", async () => {
+    let label;
+    const { transport, calls } = createFakeTransport((args) => {
+      const sub = stripHostPrefix(args);
+      const remote = args.includes("-S");
+      if (sub[0] === "whoami") {
+        return { stdout: JSON.stringify(remote ? { api_revision: 31 } : {
+          session_id: "session:caller", window_id: "window:origin", block_id: "block:caller",
+        }) };
+      }
+      if (!remote && sub[0] === "session" && sub[1] === "inspect") {
+        return { stdout: JSON.stringify({
+          label: "misc", windows: [
+            { window_id: "window:unrelated", label: "other" },
+            { window_id: "window:origin", label: "lane admin" },
+          ],
+        }) };
+      }
+      if (remote && sub[0] === "ls") {
+        return { stdout: JSON.stringify(label ? [{ session_id: "session:group", label }] : []) };
+      }
+      if (remote && sub[2] === "session.create") {
+        label = JSON.parse(sub[3]).label;
+        return { stdout: JSON.stringify({
+          session_id: "session:group", initial_windows: [{ window_id: "window:one", block_ids: ["block:one"] }],
+        }) };
+      }
+      if (remote && sub[4] === "session.new_window") {
+        return { stdout: JSON.stringify({ window_id: "window:two", block_ids: ["block:two"] }) };
+      }
+      return { stdout: "{}" };
+    });
+    const driver = createDriver({ transport, env: { REX_BLOCK: "block:caller" } });
+    const opts = {
+      mode: "window", group: { project: "lane" }, focus: false, cwd: "/work", after: "current",
+      windows: [{ panes: [{ argv: ["/bin/sh"] }] }],
+    };
+    for (const name of ["one", "two"]) {
+      const ref = decodeRef(await driver.open("box", { ...opts, name }));
+      expect(label).toBe("lane admin");
+      expect(ref.sessionId).toBe("session:group");
+      expect(ref.windowId).toBe("window:" + name);
+    }
+    expect(calls.filter((call) => call.args.includes("session.create"))).toHaveLength(1);
+  });
+
   test("status derives changedAt and activeAt from a single read reply, matches fresh driver instances, truncates to whole seconds, and handles null/unreachable", async () => {
     let clockMs = Date.parse("2026-06-01T12:00:05.789Z");
     let phase = "working-1";

@@ -2641,12 +2641,10 @@ export function createDriver(deps = {}) {
       if (opts.mode === "session") {
         sessionId = await createSessionWithWindows(opts.name, false);
       } else {
-        const needCaller =
-          opts.after === "current" ||
-          (!requestedParent &&
-            (Boolean(opts.group) ||
-              (!defaultSession && host === null && typeof env.REX_BLOCK === "string" && env.REX_BLOCK.trim().length > 0)));
-        if (needCaller && host === null) {
+        const inRex = typeof env.REX_BLOCK === "string" && env.REX_BLOCK.trim().length > 0;
+        const group = !requestedParent && (host === null || inRex) ? opts.group : undefined;
+        const localCaller = host === null && (opts.after === "current" || (!requestedParent && !defaultSession && inRex));
+        if (group || localCaller) {
           callerInfo = await readWhoami(null);
         }
 
@@ -2655,7 +2653,7 @@ export function createDriver(deps = {}) {
 
         if (requestedParent !== null) {
           target = await resolveNamedSessionTarget(requestedParent);
-        } else if (opts.group) {
+        } else if (group) {
           let callerTabLabel = null;
           let callerSessionLabel = null;
           if (callerInfo?.sessionId) {
@@ -2673,7 +2671,7 @@ export function createDriver(deps = {}) {
           const targetLabel = groupedSessionLabel({
             callerTabLabel,
             callerSessionLabel,
-            project: opts.group.project,
+            project: group.project,
             isLocal: host === null,
           });
           target = await resolveNamedSessionTarget(targetLabel);
@@ -2769,6 +2767,7 @@ export function createDriver(deps = {}) {
           }
 
           if (
+            host === null &&
             opts.after === "current" &&
             callerInfo?.sessionId === sessionId &&
             callerInfo?.windowId &&

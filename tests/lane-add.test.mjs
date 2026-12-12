@@ -316,7 +316,7 @@ describe("lane add", () => {
     expect(h.getStderr()).toContain("--parent-session");
   });
 
-  test("preserves session_grouping: source_tab only when local, no --mode/-s, no --parent-session, and no windows key", async () => {
+  test("local session_grouping: source_tab yields to --mode/-s, --parent-session and windows", async () => {
     const h = makeHarness();
     writeFileSync(
       join(h.repoDir, ".lane.yaml"),
@@ -755,7 +755,8 @@ describe("lane add", () => {
 
     h.resetOutput();
     expect(await h.run(["add", "--remote=box1", "rem-feat"])).toBe(0);
-    expect(h.getStdout()).toContain("Successfully created remote workspace and rex session for 'rem-feat' on 'box1'");
+    expect(h.getStdout()).toContain("Successfully created remote workspace and rex window for 'rem-feat' on 'box1'");
+    expect(h.driver.calls.open.at(-1).opts.group).toEqual({ project: "rem-proj" });
 
     const remoteWt = join(remoteProjectsDir, "rem-proj__worktrees", "rem-feat");
     expect(existsSync(join(remoteWt, "remote-secret.txt"))).toBe(true);

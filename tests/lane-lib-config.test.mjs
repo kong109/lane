@@ -163,6 +163,7 @@ describe("1. Defaults and automatic behavior", () => {
         mode: "session",
         windowPlacement: "after_current",
         sessionGrouping: "none",
+        remoteSessionGrouping: "source_tab",
         windowPrefix: "wr-",
         defaultSession: null,
         promptFileOnly: false,

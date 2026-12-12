@@ -2400,7 +2400,7 @@ export function createDriver(deps = {}) {
       let callerTabLabel = null;
       /** @type {string | null} */
       let callerSessionLabel = null;
-      if (host === null && typeof env.TUIOS_SESSION === "string" && env.TUIOS_SESSION.trim().length > 0) {
+      if (typeof env.TUIOS_SESSION === "string" && env.TUIOS_SESSION.trim().length > 0) {
         callerSessionLabel = env.TUIOS_SESSION.trim();
         const callerPaneId = typeof env.TUIOS_PANE_ID === "string" ? env.TUIOS_PANE_ID.trim() : "";
         try {

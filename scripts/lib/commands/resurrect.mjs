@@ -136,12 +136,11 @@ export function buildResurrectLayout(config, lane) {
   const base = config.layout;
   const mode = lane.mode ?? base.mode;
   const sessionGrouping =
-    lane.host !== "local" ||
     mode === "session" ||
     lane.parentSession !== null ||
     base.fromWindowsKey
       ? "none"
-      : base.sessionGrouping;
+      : lane.host === "local" ? base.sessionGrouping : base.remoteSessionGrouping;
   return {
     ...base,
     mode,

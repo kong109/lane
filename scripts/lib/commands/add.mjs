@@ -1094,8 +1094,10 @@ function validateWithChangesRestrictions(options, isMulti) {
  * @returns {{ layout: SessionLayout, effectiveMode: "window" | "session" }}
  */
 function resolveEffectiveLayout(config, options, host, savedMode = null) {
-  const modeOverride = options.mode !== null;
-  const baseMode = options.mode ?? savedMode ?? config.layout.mode;
+  const remote = host !== "local";
+  const grouping = remote ? config.layout.remoteSessionGrouping : config.layout.sessionGrouping;
+  const remoteGroup = remote && grouping === "source_tab" && !config.layout.fromWindowsKey;
+  const baseMode = options.mode ?? savedMode ?? (remoteGroup ? "window" : config.layout.mode);
 
   if (options.parentSession !== null && baseMode === "session") {
     throw new LaneError("error", "--parent-session cannot be used in session mode");
@@ -1105,13 +1107,12 @@ function resolveEffectiveLayout(config, options, host, savedMode = null) {
   }
 
   const keepSourceTab =
-    host === "local" &&
-    !modeOverride &&
-    savedMode === null &&
+    (options.mode === null || (remote && options.mode === "window")) &&
+    (savedMode === null || (remote && savedMode === "window")) &&
     options.parentSession === null &&
     !config.layout.fromWindowsKey;
 
-  const sessionGrouping = keepSourceTab ? config.layout.sessionGrouping : "none";
+  const sessionGrouping = keepSourceTab ? grouping : "none";
   const effectiveMode = sessionGrouping === "source_tab" ? "window" : baseMode;
 
   /** @type {SessionLayout} */
