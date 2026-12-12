@@ -95,9 +95,17 @@ function helper() {
     return { chunks, skipped };
   }
 
-  /** @param {Buffer} input @returns {Buffer | null} */
+  /**
+   * Windows starts only `.exe` files directly, so there delta runs through the shell, which also
+   * finds a `.cmd` or `.bat` shim on PATH. The command line is fixed text.
+   * @param {Buffer} input
+   * @returns {Buffer | null}
+   */
   function delta(input) {
-    const res = spawnSync("delta", ["--paging=never"], { input, maxBuffer: MAX_OUTPUT, windowsHide: true });
+    const options = { input, maxBuffer: MAX_OUTPUT, windowsHide: true };
+    const res = process.platform === "win32"
+      ? spawnSync("delta --paging=never", { ...options, shell: true })
+      : spawnSync("delta", ["--paging=never"], options);
     return res.error || res.status !== 0 ? null : res.stdout;
   }
 

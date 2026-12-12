@@ -19,6 +19,7 @@ process.stdin.on("data", chunk => { input += chunk; }).on("end", () => {
 `;
 
 const CONTROL = /[\x00-\x1f\x7f-\x9f]/;
+const WINDOWS = process.platform === "win32";
 
 let root;
 let bin;
@@ -32,6 +33,8 @@ beforeAll(() => {
   mkdirSync(scratch);
   writeFileSync(join(bin, "delta"), FAKE_DELTA);
   chmodSync(join(bin, "delta"), 0o755);
+  // Windows does not run a shebang script, so a shim beside it hands the script to node.
+  if (WINDOWS) writeFileSync(join(bin, "delta.cmd"), '@node "%~dp0delta" %*\r\n');
 });
 
 afterAll(() => {
@@ -40,10 +43,14 @@ afterAll(() => {
 
 /** @param {"on" | "off"} delta */
 function env(delta = "off") {
+  // Windows spells the variable `Path`; a second `PATH` beside it would not reliably win.
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== "PATH"));
   return {
-    ...process.env,
+    ...inherited,
     PATH: `${bin}${delimiter}${process.env.PATH}`,
     TMPDIR: scratch,
+    TEMP: scratch,
+    TMP: scratch,
     GIT_CONFIG_GLOBAL: join(root, "no-gitconfig"),
     GIT_CONFIG_NOSYSTEM: "1",
     FAKE_DELTA: delta,
@@ -317,7 +324,37 @@ describe("patch mode", () => {
     expect(indexed(dir, "a.txt").toString()).toBe(numbered(40, { 30: "THIRTY" }));
   });
 
-  test("stages untracked, binary and mode-only changes as whole hunks", async () => {
+  test("stages untracked and binary files as whole hunks", async () => {
+    const binary = Buffer.from([0, 1, 2, 255, 254, 0, 10, 13]);
+    const dir = repo({ "a.txt": numbered(5) });
+    writeFileSync(join(dir, "blob.bin"), binary);
+    writeFileSync(join(dir, "empty.txt"), "");
+    writeFileSync(join(dir, "new file é.txt"), "odd\n");
+    const { load, press } = setup(dir);
+
+    const diff = await load("patch");
+    const seen = [];
+    for (let index = 0; index < diff.hunkCount; index += 1) {
+      seen.push(diff.files[0].path);
+      if (index + 1 < diff.hunkCount) await press(diff, "j");
+    }
+    expect(seen).toEqual(["blob.bin", "empty.txt", "new file é.txt"]);
+    expect(diff.lines).toContain("+odd");
+
+    while (diff.hunkIndex > 0) await press(diff, "k");
+    expect(diff.lines.at(-1)).toBe("Binary file");
+    for (let count = 0; count < 3; count += 1) await press(diff, "y");
+    expect(Buffer.compare(indexed(dir, "blob.bin"), binary)).toBe(0);
+    expect(indexed(dir, "empty.txt").length).toBe(0);
+    expect(indexed(dir, "new file é.txt").toString()).toBe("odd\n");
+    expect(diff.lines).toEqual(["No unstaged changes"]);
+
+    for (let count = 0; count < 3; count += 1) await press(diff, "u");
+    expect(staged(dir)).toBe("");
+  });
+
+  // Windows has no executable bit to change and refuses a quote or a tab in a file name.
+  test.skipIf(WINDOWS)("stages untracked, binary and mode-only changes as whole hunks", async () => {
     const binary = Buffer.from([0, 1, 2, 255, 254, 0, 10, 13]);
     const dir = repo({ "a.txt": numbered(5), "tool.sh": "echo hi\n" });
     writeFileSync(join(dir, "blob.bin"), binary);
@@ -372,13 +409,15 @@ describe("patch mode", () => {
 
   test("stages a hunk too large for one command line", async () => {
     const dir = repo();
-    const big = Array.from({ length: 3000 }, (_, index) => `added line number ${index} ${"pad".repeat(8)}`).join("\n");
+    // A Windows request carries far less, so fewer lines fill the same number of requests there.
+    const count = WINDOWS ? 400 : 3000;
+    const big = Array.from({ length: count }, (_, index) => `added line number ${index} ${"pad".repeat(8)}`).join("\n");
     const worktree = `${numbered(40)}${big}\n`;
     writeFileSync(join(dir, "a.txt"), worktree);
     const { load, press } = setup(dir);
 
     const diff = await load("patch");
-    expect(diff.added).toBe(3000);
+    expect(diff.added).toBe(count);
     await press(diff, "y");
     expect(indexed(dir, "a.txt").toString()).toBe(worktree);
     await press(diff, "u");
