@@ -308,6 +308,23 @@ describe("patch mode", () => {
     expect(indexed(dir, "a.txt").toString()).toBe(worktree);
   });
 
+  test("stages the second piece after an insertion at line 1 is staged", async () => {
+    const dir = repo({ "a.txt": "a\nb\nc\nd\n" });
+    writeFileSync(join(dir, "a.txt"), "NEW\na\nb\nC\nd\n");
+    const { load, press } = setup(dir);
+
+    const diff = await load("patch");
+    await press(diff, "s");
+    expect(diff.hunkCount).toBe(2);
+    await press(diff, "y");
+    await press(diff, "y");
+    expect(indexed(dir, "a.txt").toString()).toBe("NEW\na\nb\nC\nd\n");
+    await press(diff, "u");
+    expect(indexed(dir, "a.txt").toString()).toBe("NEW\na\nb\nc\nd\n");
+    await press(diff, "u");
+    expect(staged(dir)).toBe("");
+  });
+
   test("skipped hunks come back after the last hunk", async () => {
     const dir = repo();
     writeFileSync(join(dir, "a.txt"), numbered(40, { 3: "THREE", 30: "THIRTY" }));

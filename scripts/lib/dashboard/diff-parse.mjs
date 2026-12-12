@@ -178,6 +178,15 @@ export function hunkPatch(hunk, offset = 0) {
 }
 
 /**
+ * The old-file line of a hunk's first change. Split pieces share context, so two of them can
+ * start on the same line; their changes never do.
+ * @param {Hunk} hunk
+ */
+function changeStart(hunk) {
+  return hunk.oldStart + hunk.lines.findIndex(line => line[0] === "+" || line[0] === "-");
+}
+
+/**
  * Lines the hunks staged so far have added above `hunk` in the index.
  * @param {Hunk[]} hunks
  * @param {Hunk} hunk
@@ -185,7 +194,7 @@ export function hunkPatch(hunk, offset = 0) {
 export function stagedOffset(hunks, hunk) {
   let offset = 0;
   for (const other of hunks) {
-    if (other.state !== "staged" || other.whole || other.file !== hunk.file || other.oldStart >= hunk.oldStart) continue;
+    if (other.state !== "staged" || other.whole || other.file !== hunk.file || changeStart(other) >= changeStart(hunk)) continue;
     const { added, deleted } = hunkStats(other);
     offset += added - deleted;
   }
