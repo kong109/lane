@@ -77,8 +77,11 @@ import { PLAIN, clean } from "./render-text.mjs";
  * @property {string} [message]
  * @property {boolean} [loading]
  * @property {Dialog | null} [dialog]
+ * @property {import("./prompt-overlay.mjs").PromptOverlay | null} [prompts]
  * @property {Diff | null} [diff]
  * @property {number} [spinner] animation frame; derived from the clock when absent
+ * @property {boolean} [agentShortcodes]
+ * @property {ReadonlyMap<string, string>} [agentArt] agent kind to PNG, for the logos the terminal can draw
  *
  * @typedef {{ x: number, y: number, w: number, h: number, iconX?: number, action: "row" | "tab" | "key" | "preview" | "file" | "item", value?: number | string }} Hit
  *

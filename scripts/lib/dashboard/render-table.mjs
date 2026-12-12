@@ -125,7 +125,7 @@ function nameColumn(header, field) {
 /** @type {Record<string, Column>} */
 const AGENT_COLUMNS = {
   ...SHARED_COLUMNS,
-  agent: { header: "Agent", fixed: 5, cell: (row, frame) => agentIconSpans(row.kind, frame) },
+  agent: { header: "Agent", fixed: 5, cell: (row, frame) => [["  ", PLAIN], ...agentIconSpans(row.kind, frame)] },
   worktree: {
     header: "Worktree",
     min: 8,
@@ -365,7 +365,7 @@ export function drawTable(frame, area) {
   for (let at = 0, x = area.x + gutter; at < columns.length; x += widths[at] + SPACING, at += 1) lefts.push(x);
 
   const agent = worktrees ? -1 : columns.findIndex(entry => entry.name === "agent");
-  const iconX = agent >= 0 && widths[agent] >= 5 && lefts[agent] + 5 <= right ? lefts[agent] + 3 : undefined;
+  const logoX = agent >= 0 && !state.dialog && !state.prompts && lefts[agent] + widths[agent] <= right ? lefts[agent] + 1 : undefined;
   const headerStyle = fg(palette.header, { bold: true });
   columns.forEach(({ column }, at) => {
     const limit = Math.min(right, lefts[at] + widths[at]);
@@ -380,7 +380,9 @@ export function drawTable(frame, area) {
   let selectedY = null;
   for (let index = offset; index < Math.min(rows.length, offset + visible); index += 1) {
     const y = area.y + 1 + index - offset;
+    const logo = logoX !== undefined && state.agentArt?.has(rows[index].kind ?? "") === true;
     columns.forEach(({ column, cells }, at) => {
+      if (logo && at === agent) return;
       const spans = column.text ? truncateSpans(cells[index], widths[at]) : cells[index];
       canvas.spans(lefts[at], y, spans, Math.min(right, lefts[at] + widths[at]));
     });
@@ -391,7 +393,7 @@ export function drawTable(frame, area) {
       canvas.restyle(line, { bg: palette.highlightRowBg });
       selectedY = y;
     }
-    frame.hits.push({ ...line, action: "row", value: index, ...(iconX !== undefined && { iconX }) });
+    frame.hits.push({ ...line, action: "row", value: index, ...(logo && { iconX: logoX }) });
   }
   return { selectedY };
 }

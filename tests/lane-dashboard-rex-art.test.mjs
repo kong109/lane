@@ -3,8 +3,9 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { inflateSync } from "node:zlib";
+import { crc32, inflateSync } from "node:zlib";
 
+import { AGENT_COLORS } from "../scripts/lib/dashboard/agent-colors.mjs";
 import { loadRexArt } from "../scripts/lib/dashboard/rex-art.mjs";
 
 const REX = { REX_BLOCK: "block:test" };
@@ -13,6 +14,11 @@ const BUNDLE = "/Applications/Rex.app/Contents/Resources/SuperBlockIcons_SuperBl
 /** Bytes with a PNG signature; the loader reads no further. */
 const png = (tail = "synthetic") =>
   Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(tail)]).toString("base64");
+
+const mask = (alpha = 255, size = 1_600) => Buffer.alloc(size, alpha).toString("base64");
+
+/** @param {number[]} color */
+const luma = ([red, green, blue]) => 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -41,7 +47,7 @@ async function fromFile(icons, light = false) {
 }
 
 /** A macOS host whose app answers with `output`, recording each call. */
-async function mac(output = JSON.stringify({ claude: png() })) {
+async function mac(output = JSON.stringify({ claude: mask() })) {
   /** @type {string[][]} */
   const calls = [];
   const run = async (/** @type {string[]} */ args) => {
@@ -71,11 +77,25 @@ describe("when Rex art loads", () => {
     expect(calls).toEqual([]);
   });
 
-  test("asks the app to draw differently for a light background", async () => {
-    const { calls, system } = await mac();
-    await loadRexArt(REX, false, system);
-    await loadRexArt(REX, true, system);
-    expect(calls[0]).not.toEqual(calls[1]);
+  test("gives each mask its kind's color and keeps its alpha", async () => {
+    const { system } = await mac(JSON.stringify({ claude: mask(128), muse: mask(7) }));
+    const art = await loadRexArt(REX, false, system);
+    expect(new Set(pixels(art.get("claude")).map(String))).toEqual(new Set([String([...AGENT_COLORS.claude, 128])]));
+    expect(new Set(pixels(art.get("muse")).map(String))).toEqual(new Set([String([...AGENT_COLORS.muse, 7])]));
+  });
+
+  test("darkens a pale color only for a light background", async () => {
+    const { system } = await mac(JSON.stringify({ agy: mask() }));
+    const crown = async (/** @type {boolean} */ light) =>
+      pixels((await loadRexArt(REX, light, system)).get("agy"))[2 * 40 + 20];
+    expect(await crown(false)).toEqual([255, 228, 50, 255]);
+    expect(luma(await crown(true))).toBeLessThanOrEqual(181);
+  });
+
+  test("drops what is not one icon of alpha and keeps the rest", async () => {
+    const answer = { claude: mask(), codex: 7, pi: mask(255, 1_599), grok: "", editor: mask() };
+    const { system } = await mac(JSON.stringify(answer));
+    expect([...(await loadRexArt(REX, false, system)).keys()]).toEqual(["claude"]);
   });
 
   test.each([
@@ -156,13 +176,15 @@ describe("the user icon file", () => {
 
 /**
  * The pixels of an 8-bit RGBA PNG, as `[red, green, blue, alpha]`.
- * @param {string} data
+ * @param {string | undefined} data
  */
 function pixels(data) {
-  const bytes = Buffer.from(data, "base64");
+  const bytes = Buffer.from(data ?? "", "base64");
   const chunks = [];
   for (let at = 8; at < bytes.length; at += 12 + bytes.readUInt32BE(at)) {
-    chunks.push({ type: bytes.toString("latin1", at + 4, at + 8), body: bytes.subarray(at + 8, at + 8 + bytes.readUInt32BE(at)) });
+    const end = at + 8 + bytes.readUInt32BE(at);
+    expect(bytes.readUInt32BE(end)).toBe(crc32(bytes.subarray(at + 4, end)));
+    chunks.push({ type: bytes.toString("latin1", at + 4, at + 8), body: bytes.subarray(at + 8, end) });
   }
   const header = /** @type {Buffer} */ (chunks.find((chunk) => chunk.type === "IHDR")?.body);
   const [width, height, depth, color] = [header.readUInt32BE(0), header.readUInt32BE(4), header[8], header[9]];
@@ -187,18 +209,50 @@ function pixels(data) {
 
 /** Only reads the installed app's resources. */
 describe.skipIf(process.platform !== "darwin" || !existsSync(BUNDLE))("the installed Rex app", () => {
-  const kinds = ["agy", "claude", "codex", "copilot", "gemini", "grok", "kiro-cli", "omp", "opencode", "pi", "vibe"];
+  const kinds = ["agy", "claude", "codex", "copilot", "gemini", "grok", "kiro-cli", "muse", "omp", "opencode", "pi", "vibe"];
 
   test.each([
-    ["dark", false, (/** @type {number} */ level) => level > 200],
-    ["light", true, (/** @type {number} */ level) => level < 60],
-  ])("draws every glyph to show on a %s background", async (_theme, light, readable) => {
+    ["dark", false, (/** @type {number} */ level) => level >= 79],
+    ["light", true, (/** @type {number} */ level) => level <= 181],
+  ])("draws every agent in its color to show on a %s background", async (_theme, light, readable) => {
     const art = await loadRexArt(REX, light);
     expect([...art.keys()].sort()).toEqual(kinds);
     for (const [kind, data] of art) {
-      const solid = pixels(data).filter(([, , , alpha]) => alpha === 255);
+      const drawn = pixels(data).filter(([, , , alpha]) => alpha > 0);
+      const solid = drawn.filter(([, , , alpha]) => alpha === 255);
       expect(solid.length, kind).toBeGreaterThan(0);
-      expect(solid.every(([red, green, blue]) => [red, green, blue].every(readable)), kind).toBe(true);
+      expect(solid.every((pixel) => readable(luma(pixel))), kind).toBe(true);
+      if (kind === "agy") continue;
+      const colors = new Set(drawn.map((pixel) => String(pixel.slice(0, 3))));
+      expect(colors.size, kind).toBe(1);
+      const brand = AGENT_COLORS[/** @type {keyof typeof AGENT_COLORS} */ (kind)];
+      if (readable(luma(brand))) expect([...colors], kind).toEqual([String(brand)]);
     }
+  });
+
+  test("draws agy in the four Antigravity colors where the mark has them", async () => {
+    const image = pixels((await loadRexArt(REX)).get("agy"));
+    const middle = (/** @type {(red: number, green: number, blue: number) => boolean} */ matches) => {
+      const at = image.flatMap(([red, green, blue, alpha], index) =>
+        alpha === 255 && matches(red, green, blue) ? [[index % 40, Math.floor(index / 40)]] : [],
+      );
+      expect(at.length).toBeGreaterThan(5);
+      return { x: at.reduce((sum, [x]) => sum + x, 0) / at.length, y: at.reduce((sum, [, y]) => sum + y, 0) / at.length };
+    };
+    const blue = middle((r, g, b) => b > 180 && r < 110 && g < 170);
+    const green = middle((r, g, b) => g > 140 && r < 110 && b < 140);
+    const red = middle((r, g, b) => r > 200 && g < 120 && b < 120);
+    const yellow = middle((r, g, b) => r > 200 && g > 170 && b < 110);
+    expect(green.x).toBeLessThan(yellow.x);
+    expect(yellow.x).toBeLessThan(red.x);
+    expect(yellow.y).toBeLessThan(Math.min(green.y, red.y));
+    expect(blue.y).toBeGreaterThan(Math.max(green.y, red.y));
+  });
+
+  test("draws muse as two open loops that cross", async () => {
+    const image = pixels((await loadRexArt(REX)).get("muse"));
+    const alphaAt = (/** @type {number} */ x) => image[20 * 40 + x][3];
+    expect(alphaAt(20)).toBeGreaterThan(0);
+    expect([alphaAt(10), alphaAt(30)]).toEqual([0, 0]);
   });
 });

@@ -1,18 +1,21 @@
 /**
  * The agent glyphs of the Rex sidebar, as small PNGs the dashboard can draw with Kitty graphics.
  *
- * On macOS they are drawn from the installed Rex.app, so lane ships no artwork. Other hosts may
- * supply their own in `~/.config/lane/rex-icons.json`: `{"dark": {"claude": "<base64 PNG>"}, "light": {}}`.
+ * macOS reads the installed Rex.app. Other hosts can supply their own icons
+ * in `~/.config/lane/rex-icons.json`: `{"dark": {"claude": "<base64 PNG>"}, "light": {}}`.
  * Nothing here writes a file or uses the network.
  */
 import { execFile } from "node:child_process";
 import { access, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import { KNOWN_AGENT_KINDS } from "../agents.mjs";
+import { AGENT_COLORS } from "./agent-colors.mjs";
 
 const BUNDLE = "/Applications/Rex.app/Contents/Resources/SuperBlockIcons_SuperBlockIcons.bundle";
 const TIMEOUT_MS = 3_000;
+const SIZE = 40;
 const MAX_FILE_BYTES = 150 * 1024;
 /** Keeps each icon within one Kitty graphics chunk. */
 const MAX_ICON_CHARS = 4_000;
@@ -26,30 +29,142 @@ const GLYPHS = {
 };
 
 /**
- * JXA for `osascript`. The Rex artwork is one flat color (black, or white for some glyphs) that
- * Rex tints when it draws, so only its alpha is kept and the ink is painted over it.
+ * [color, x, y, solid radius, fade radius] in pixels from the top left.
  */
+const AGY_SPOTS = /** @type {const} */ ([
+  [[0, 185, 92], 8, 15, 5, 17],
+  [[252, 65, 61], 31, 13, 5, 17],
+  [[255, 228, 50], 20, 2, 4, 14],
+]);
+
+/** Read only alpha masks from AppKit so each colored PNG fits in a single graphics chunk. */
 const SCRIPT = `function run(argv) {
   ObjC.import("AppKit");
   const glyphs = ${JSON.stringify(GLYPHS)};
   const bundle = $.NSBundle.bundleWithPath(argv[0]);
-  const ink = $.NSColor.colorWithDeviceWhiteAlpha(Number(argv[1]), 1);
-  const area = $.NSMakeRect(0, 0, 40, 40);
-  const icons = {};
+  const masks = {};
+  const mask = (kind, draw) => {
+    const alpha = $.NSMutableData.dataWithLength(${SIZE * SIZE});
+    const canvas = $.CGBitmapContextCreate(alpha.mutableBytes, ${SIZE}, ${SIZE}, 8, ${SIZE}, null, $.kCGImageAlphaOnly);
+    $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithCGContextFlipped(canvas, false));
+    draw();
+    masks[kind] = ObjC.unwrap(alpha.base64EncodedStringWithOptions(0));
+  };
   for (const kind of Object.keys(glyphs)) {
     const image = bundle.imageForResource("block-glyph-" + glyphs[kind]);
-    if (image.isNil()) continue;
-    const bitmap = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
-      null, 40, 40, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
-    $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(bitmap));
-    image.drawInRect(area);
-    ink.set;
-    $.NSRectFillUsingOperation(area, $.NSCompositingOperationSourceAtop);
-    const png = bitmap.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $.NSDictionary.dictionary);
-    icons[kind] = ObjC.unwrap(png.base64EncodedStringWithOptions(0));
+    if (!image.isNil()) mask(kind, () => image.drawInRect($.NSMakeRect(0, 0, ${SIZE}, ${SIZE})));
   }
-  return JSON.stringify(icons);
+  mask("muse", () => {
+    const loop = $.NSBezierPath.bezierPath;
+    const curve = (x1, y1, x2, y2, x, y) =>
+      loop.curveToPointControlPoint1ControlPoint2($.NSMakePoint(x, y), $.NSMakePoint(x1, y1), $.NSMakePoint(x2, y2));
+    loop.moveToPoint($.NSMakePoint(3, 17));
+    curve(3, 26, 6, 31, 12, 31);
+    curve(19, 31, 23, 10, 29, 10);
+    curve(33, 10, 37, 13, 37, 18);
+    curve(37, 26, 33, 31, 28, 31);
+    curve(21, 31, 17, 10, 11, 10);
+    curve(6, 10, 3, 13, 3, 17);
+    loop.closePath;
+    loop.lineWidth = 4.5;
+    loop.lineJoinStyle = $.NSLineJoinStyleRound;
+    loop.stroke;
+  });
+  return JSON.stringify(masks);
 }`;
+
+/**
+ * @param {readonly number[]} from
+ * @param {readonly number[]} to
+ * @param {number} share
+ */
+function blend(from, to, share) {
+  return from.map((channel, i) => Math.round(channel + (to[i] - channel) * share));
+}
+
+/**
+ * @param {readonly number[]} color
+ * @param {boolean} light
+ */
+function visible(color, light) {
+  const luma = 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2];
+  const [end, limit] = light ? [0, 180] : [255, 80];
+  if (light ? luma <= limit : luma >= limit) return color;
+  return blend(color, [end, end, end], (limit - luma) / (end - luma));
+}
+
+/**
+ * @param {string} kind
+ * @param {boolean} light
+ * @returns {(x: number, y: number) => readonly number[]}
+ */
+function paint(kind, light) {
+  const base = visible(AGENT_COLORS[kind], light);
+  if (kind !== "agy") return () => base;
+  const spots = AGY_SPOTS.map(([color, ...spot]) => /** @type {const} */ ([visible(color, light), ...spot]));
+  return (x, y) =>
+    spots.reduce((under, [over, cx, cy, solid, fade]) => {
+      const share = Math.min(1, Math.max(0, (fade - Math.hypot(x - cx, y - cy)) / (fade - solid)));
+      return blend(under, over, share);
+    }, base);
+}
+
+/** @param {Buffer} bytes */
+function crc32(bytes) {
+  let crc = ~0;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  }
+  return ~crc >>> 0;
+}
+
+/**
+ * @param {string} type
+ * @param {Buffer} body
+ */
+function chunk(type, body) {
+  const out = Buffer.alloc(body.length + 12);
+  out.writeUInt32BE(body.length, 0);
+  out.write(type, 4, "latin1");
+  body.copy(out, 8);
+  out.writeUInt32BE(crc32(out.subarray(4, body.length + 8)), body.length + 8);
+  return out;
+}
+
+/**
+ * @param {Buffer} alpha
+ * @param {ReturnType<typeof paint>} colorAt
+ * @returns {string}
+ */
+function encodeIcon(alpha, colorAt) {
+  const stride = SIZE * 4 + 1; // each row starts with its filter type, 0 for none
+  const rows = Buffer.alloc(SIZE * stride);
+  alpha.forEach((opacity, at) => {
+    const x = at % SIZE;
+    const y = (at - x) / SIZE;
+    if (opacity > 0) rows.set([...colorAt(x + 0.5, y + 0.5), opacity], y * stride + 1 + x * 4);
+  });
+  const header = Buffer.from([0, 0, 0, SIZE, 0, 0, 0, SIZE, 8, 6, 0, 0, 0]); // 8-bit RGBA
+  const chunks = [chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))];
+  return Buffer.concat([PNG_SIGNATURE, ...chunks]).toString("base64");
+}
+
+/**
+ * @param {any} masks
+ * @param {boolean} light
+ */
+function colorIcons(masks, light) {
+  /** @type {Record<string, string>} */
+  const icons = {};
+  for (const kind of KNOWN_AGENT_KINDS) {
+    const mask = masks[kind];
+    if (typeof mask !== "string" || !Object.hasOwn(AGENT_COLORS, kind)) continue;
+    const alpha = Buffer.from(mask, "base64");
+    if (alpha.length === SIZE * SIZE) icons[kind] = encodeIcon(alpha, paint(kind, light));
+  }
+  return icons;
+}
 
 /**
  * @param {string[]} args
@@ -115,8 +230,7 @@ export async function loadRexArt(env, light = false, system = {}) {
     const { platform = process.platform, home = homedir(), bundle = BUNDLE, run = osascript } = system;
     if (platform !== "darwin") return keepIcons(await readUserIcons(home, light ? "light" : "dark"));
     await access(bundle);
-    const ink = light ? "0.15" : "0.9";
-    return keepIcons(JSON.parse(await run(["-l", "JavaScript", "-e", SCRIPT, bundle, ink])));
+    return keepIcons(colorIcons(JSON.parse(await run(["-l", "JavaScript", "-e", SCRIPT, bundle])), light));
   } catch {
     return new Map();
   }

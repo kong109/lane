@@ -12,21 +12,27 @@ import { parseAnsi } from "../scripts/lib/dashboard/render-text.mjs";
 import { render } from "../scripts/lib/dashboard/render.mjs";
 import { loadSettings, saveSettings } from "../scripts/lib/dashboard/settings.mjs";
 
-/** `[kind, glyph, foreground]`: an RGB triple, an ANSI palette index, or the terminal default. */
 const IDENTITIES = /** @type {const} */ ([
-  ["claude", "CC", [0xd9, 0x77, 0x57]],
-  ["codex", "CX", [0x10, 0xa3, 0x7f]],
-  ["opencode", "OC", 4],
-  ["gemini", "G", [0x07, 0x8e, 0xfa]],
-  ["agy", "⋂", [0x89, 0x57, 0xe5]],
+  ["claude", "✳", [0xd9, 0x77, 0x57]],
+  ["codex", "⬡", [0x10, 0xa3, 0x7f]],
+  ["opencode", "▣", [0x60, 0x8d, 0xff]],
+  ["gemini", "✦", [0x07, 0x8e, 0xfa]],
+  ["agy", "⋂", [0x31, 0x86, 0xff]],
   ["pi", "π", [0x96, 0xbb, 0xb5]],
   ["omp", "⌥", [0xe0, 0x57, 0x35]],
-  ["kiro-cli", "K", undefined],
-  ["vibe", "V", [0xff, 0x82, 0x05]],
-  ["copilot", "CP", [0x89, 0x57, 0xe5]],
-  ["grok", "GK", [0x1d, 0x9b, 0xf0]],
-  ["muse", "MU", [0x00, 0x82, 0xfb]],
+  ["kiro-cli", "◓", [0xb0, 0x8c, 0xff]],
+  ["vibe", "▚", [0xff, 0x82, 0x05]],
+  ["copilot", "⚇", [0x89, 0x57, 0xe5]],
+  ["grok", "⊘", [0x1d, 0x9b, 0xf0]],
+  ["muse", "∞", [0x00, 0x82, 0xfb]],
 ]);
+
+/** The five cells of the Agent column with a symbol in the middle. @param {string} symbol */
+const centered = (symbol) => `  ${symbol}  `;
+const BLANK = "     ";
+
+/** @param {...string} kinds */
+const artFor = (...kinds) => new Map(kinds.map((kind) => [kind, "AAAA"]));
 
 const inheritedNoColor = process.env.NO_COLOR;
 beforeEach(() => {
@@ -83,17 +89,15 @@ function headers(view) {
 }
 
 /**
- * The text and foreground of each row's cell in the Agent column.
- *
  * @param {any} view
  */
-function icons(view) {
-  const { header, rows } = table(view);
+function icons(view, width = 120) {
+  const { header, rows } = table(view, width);
   const x = header.indexOf("Agent");
   expect(x).toBeGreaterThan(-1);
   return rows.map((cells) => {
     const cell = cells.slice(x, x + 5);
-    return { glyph: cell.map((c) => c.char).join("").trim(), fg: cell[0].style.fg };
+    return { cell: cell.map((c) => c.char).join(""), fg: cell[2].style.fg };
   });
 }
 
@@ -104,21 +108,34 @@ describe("agent kind icons", () => {
     expect(IDENTITIES.map(([kind]) => kind).sort()).toEqual([...KNOWN_AGENT_KINDS].sort());
   });
 
-  test("draws each kind's glyph in its brand color, selected row included", () => {
-    expect(icons(state({ rows: everyKind() }))).toEqual(IDENTITIES.map(([, glyph, fg]) => ({ glyph, fg })));
+  test("centers each kind's symbol in its brand color, selected row included", () => {
+    expect(icons(state({ rows: everyKind() }))).toEqual(
+      IDENTITIES.map(([, symbol, fg]) => ({ cell: centered(symbol), fg })),
+    );
+  });
+
+  test("gives every kind its own one-column shape that spells nothing", () => {
+    const shapes = icons(state({ rows: [...everyKind(), agent("my-agent", 99)] })).map((icon) => icon.cell.trim());
+    expect(new Set(shapes).size).toBe(shapes.length);
+    for (const shape of shapes) {
+      expect(Bun.stringWidth(shape)).toBe(1);
+      expect(shape).not.toBe("?");
+      if (shape !== "π") expect(shape).not.toMatch(/[\p{L}\p{N}]/u);
+    }
   });
 
   test("keeps brand colors under a light or colorful theme", () => {
     for (const theme of ["default-light", "emberforge", "laser-grid"]) {
-      expect(icons(state({ theme }))).toEqual([{ glyph: "CC", fg: [0xd9, 0x77, 0x57] }]);
+      expect(icons(state({ theme }))).toEqual([{ cell: centered("✳"), fg: [0xd9, 0x77, 0x57] }]);
     }
   });
 
-  test("draws a dimmed ? for an unknown or missing kind without printing its name", () => {
-    const kinds = ["my-agent", "\x1b[31mevil", "constructor", "__proto__", "", null, undefined];
-    const view = state({ rows: kinds.map(agent) });
-    const unknown = { glyph: "?", fg: paletteFor("default").dimmed };
+  test("draws a dimmed generic symbol for an unknown or missing kind without printing its name", () => {
+    const kinds = ["my-agent", "\x1b[31mevil", "constructor", "__proto__", "toString", "", null, undefined];
+    const view = state({ rows: kinds.map(agent), agentArt: artFor("claude") });
+    const unknown = { cell: centered("◇"), fg: paletteFor("default").dimmed };
     expect(icons(view)).toEqual(kinds.map(() => unknown));
+    expect(render(view, 120, 40).hits.filter((hit) => hit.iconX !== undefined)).toEqual([]);
     const screen = table(view).texts.join("\n");
     expect(screen).not.toContain("my-agent");
     expect(screen).not.toContain("evil");
@@ -131,7 +148,7 @@ describe("agent kind icons", () => {
   ])("drops every color in the grayscale theme: %o", (view) => {
     const rows = [...everyKind(), agent("my-agent", 99)];
     expect(icons(state({ ...view, rows }))).toEqual(
-      [...IDENTITIES.map(([, glyph]) => glyph), "?"].map((glyph) => ({ glyph, fg: undefined })),
+      [...IDENTITIES.map(([, symbol]) => symbol), "◇"].map((symbol) => ({ cell: centered(symbol), fg: undefined })),
     );
   });
 
@@ -142,7 +159,7 @@ describe("agent kind icons", () => {
     expect(icons(state())[0].fg).toEqual([0xd9, 0x77, 0x57]);
   });
 
-  test("holds one compact width for every glyph and stays on a narrow screen", () => {
+  test("holds one compact width for every symbol and stays on a narrow screen", () => {
     const view = state({ rows: everyKind() });
     const { header, texts } = table(view);
     expect(header.indexOf("Project") - header.indexOf("Agent")).toBe(6);
@@ -150,11 +167,64 @@ describe("agent kind icons", () => {
     for (const text of texts.slice(texts.indexOf(header) + 1, texts.indexOf(header) + 1 + view.rows.length)) {
       expect(text.slice(project, project + 4)).toBe("lane");
     }
-    for (const width of [40, 60]) {
+    for (const width of [40, 60, 80]) {
       const narrow = table(view, width);
       expect(narrow.header).toContain("Agent");
       expect(narrow.texts.every((text) => Bun.stringWidth(text) === width)).toBe(true);
+      expect(icons(view, width).map((icon) => icon.cell)).toEqual(IDENTITIES.map(([, symbol]) => centered(symbol)));
     }
+  });
+});
+
+describe("agent logos", () => {
+  /** @param {any} view */
+  const logoColumns = (view, width = 80) =>
+    render(view, width, 40).hits.filter((hit) => hit.action === "row").map((hit) => hit.iconX);
+
+  test("leaves the cell under a logo blank, and keeps the symbol for a kind without one", () => {
+    const rows = ["claude", "muse", "codex"].map(agent);
+    const view = state({ rows, agentArt: artFor("claude", "codex") });
+    expect(icons(view, 80).map((icon) => icon.cell)).toEqual([BLANK, centered("∞"), BLANK]);
+    const logoX = table(view, 80).header.indexOf("Agent") + 1;
+    expect(logoColumns(view)).toEqual([logoX, undefined, logoX]);
+  });
+
+  test("covers every kind with art at 80 columns", () => {
+    const view = state({ rows: everyKind(), agentArt: artFor(...IDENTITIES.map(([kind]) => kind)) });
+    const { header, texts } = table(view, 80);
+    expect(icons(view, 80).map((icon) => icon.cell)).toEqual(IDENTITIES.map(() => BLANK));
+    expect(logoColumns(view)).toEqual(IDENTITIES.map(() => header.indexOf("Agent") + 1));
+    expect(texts.every((text) => Bun.stringWidth(text) === 80)).toBe(true);
+  });
+
+  test("keeps the selected and current row backgrounds behind a logo", () => {
+    const rows = [agent("claude", 0), { ...agent("codex", 1), current: true }];
+    const view = state({ rows, agentArt: artFor("claude", "codex") });
+    const drawn = table(view, 80);
+    const x = drawn.header.indexOf("Agent") + 1;
+    const palette = paletteFor("default");
+    expect(drawn.rows.map((cells) => [cells[x].style.bg, cells[x + 1].style.bg])).toEqual(
+      [palette.highlightRowBg, palette.currentRowBg].map((bg) => [bg, bg]),
+    );
+  });
+
+  test("shows the symbol when the column does not fit on screen", () => {
+    const view = state({ agentColumns: ["agent"], agentArt: artFor("claude") });
+    expect(logoColumns(view, 6)).toEqual([undefined]);
+    expect(table(view, 6).texts.join("\n")).toContain("✳");
+    expect(logoColumns(view, 7)).toEqual([3]);
+    expect(table(view, 7).texts.join("\n")).not.toContain("✳");
+  });
+
+  test("shows symbols while a dialog holds the images down", () => {
+    const rows = ["claude", "codex"].map(agent);
+    const view = state({ rows, agentArt: artFor("claude", "codex"), dialog: { kind: "help", lines: [], items: [] } });
+    expect(icons(view, 80).map((icon) => icon.cell)).toEqual([centered("✳"), centered("⬡")]);
+    expect(render(view, 80, 40).hits.filter((hit) => hit.iconX !== undefined)).toEqual([]);
+  });
+
+  test("treats an empty art map like none", () => {
+    expect(render(state({ agentArt: new Map() }), 80, 40)).toEqual(render(state(), 80, 40));
   });
 });
 
@@ -234,6 +304,7 @@ describe("agent column defaults and choices", () => {
     expect(header.trim().split(/\s+/).at(-1)).toBe("Agent");
     const cell = rows[0].slice(header.indexOf("Agent")).map((c) => c.char).join("");
     expect(cell).toContain("🤖");
-    expect(cell).not.toContain("CC");
+    expect(cell).not.toContain("✳");
+    expect(render({ ...view, agentArt: artFor("claude") }, 120, 40)).toEqual(render(view, 120, 40));
   });
 });

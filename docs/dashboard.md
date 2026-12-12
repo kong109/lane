@@ -26,7 +26,7 @@ Press `C` or click **Columns** on either tab. Move with the arrow keys or `j` an
 
 Each tab remembers its own selection and order. When space is tight, Lane keeps the first columns you chose and hides columns from the right. The picker keeps at least one column selected.
 
-On **Agents**, the **Agent** column identifies the CLI. Rex can display its sidebar artwork beside the short labels. The labels include `CC` for Claude, `CX` for Codex, `OC` for OpenCode, `GK` for Grok, `MU` for Muse, `⋂` for agy, `π` for pi and `⌥` for omp. If you saved a layout before these columns were added, use `C` to enable them.
+In Rex, the **Agent** column on **Agents** shows one icon per CLI. Look for an orange Claude starburst, a multicolor Antigravity arch or a blue infinity loop for Muse. Press `C` to show the column or move it in a saved layout.
 
 | Multiplexer | Session | Tab |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ On **Agents**, the **Agent** column identifies the CLI. Rex can display its side
 | Herdr | Workspace label | Tab label |
 | TUIOS | Session name | Named workspace or custom window name |
 
-On macOS, Lane reads glyphs from the local Rex.app when running in Rex. On other hosts, you can supply `~/.config/lane/rex-icons.json` with `dark` and `light` objects keyed by agent kind. Each value is a base64 PNG of at most 4,000 characters. Lane uses text labels when images are unavailable.
+On macOS, Lane reads glyphs from the local Rex.app when running in Rex. On other hosts, you can supply `~/.config/lane/rex-icons.json` with `dark` and `light` objects keyed by agent kind. Each value is a base64 PNG of at most 4,000 characters. Lane draws the Muse loop separately. If Rex artwork is unavailable, Lane shows a colored symbol. Herdr and Tuios use short labels such as `CC` for Claude and `CX` for Codex. The Graphite Code theme and `NO_COLOR` suppress brand colors.
 
 A dash means the name is unavailable. The numbered suffix on a worktree distinguishes multiple agents in the same checkout.
 
@@ -82,12 +82,13 @@ Press `q` to exit the dashboard. In a dialog, `Esc` cancels. In the diff viewer,
 
 The preview follows the selected pane. Scroll with `Ctrl+u` and `Ctrl+d`. Press `+` or `-` to change the preview size.
 
-Press `H` on **Agents** to review prompts still visible in the selected pane’s scrollback. The newest prompt appears first. Move through the timestamps with `j` and `k` to read the prompt on the right. Press `Esc` to close.
+Press `H` on **Agents** to open the selected agent’s prompt history over the table. The newest prompt appears first. Move through the timestamps with `j` and `k` to read the prompt on the right. Press `Esc` to close.
 
-- Press `Enter` to pin the preview at that prompt. Press `Esc` again to resume live output.
+- **Log only** means you can read the prompt here, but Lane cannot locate it in the pane. Preview and jump are unavailable for that entry.
+- For a prompt with a pane location, press `Enter` to pin the preview there. Press `Esc` again to resume live output.
 - Press `Shift+Enter` to focus the pane and scroll to the prompt in Rex. Use `J` if your terminal sends the same key for both forms of Enter.
 
-Lane captures up to 8,000 lines when you open history. It recognizes prompts by their terminal markers, so redrawn or collapsed prompts can be missing or repeated. For Claude and Codex, Lane also tries to match the pane’s process to the active conversation on that host. A dash means Lane could not verify the time. Lane does not save prompts in dashboard preferences.
+Lane reads up to 8,000 lines from the pane when you open history. Full-screen programs can expose only their current screen. For Claude and Codex, Lane also checks the active conversation on the agent’s host and includes recent recorded prompts when it can match the process to a session. Other CLIs rely on visible `❯` or `›` prompts, so their history can be empty. A dash means the time is unknown. Lane does not install hooks or save prompt text in dashboard preferences.
 
 Press `i` to send keystrokes and pasted text to the selected agent. In input mode, `q` goes to the agent. Press `Esc` to leave input mode. If you need to send `Esc` to the agent, set `dashboard.input_exit_key` to a different key such as `Ctrl+q`.
 

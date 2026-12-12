@@ -10,7 +10,6 @@ import { parseAnsi } from "./render-text.mjs";
  * @typedef {import("../types.mjs").Context} Context
  * @typedef {Record<string, any>} Row
  * @typedef {import("./prompt-history.mjs").PromptEntry} PromptEntry
- * @typedef {import("./prompt-history.mjs").PromptHistory} PromptHistory
  * @typedef {{ preview: string, entries: PromptEntry[] }} PromptHistory entries are newest first
  *
  * @typedef {object} PromptOverlay `state.prompts`
@@ -80,8 +79,10 @@ export function promptEvent(state, event, hits) {
   /** @param {number} index */
   const select = (index) => {
     const next = Math.max(0, Math.min(index, (overlay.history?.entries.length ?? 0) - 1));
-    if (next !== overlay.index) overlay.scroll = 0;
+    if (next === overlay.index) return;
     overlay.index = next;
+    overlay.scroll = 0;
+    overlay.error = "";
   };
 
   let key = event.type === "key" ? event.key : null;
@@ -135,7 +136,8 @@ export function promptEvent(state, event, hits) {
     case "Shift+Enter":
     case "Alt+Enter":
     case "J":
-      return "jump";
+      if (selectedPrompt(overlay)?.line != null) return "jump";
+      break;
   }
   return null;
 }
@@ -147,7 +149,7 @@ export function promptEvent(state, event, hits) {
 function pinSelected(state) {
   const overlay = /** @type {PromptOverlay} */ (state.prompts);
   const entry = selectedPrompt(overlay);
-  if (!entry) return;
+  if (!entry || entry.line === null) return;
   if (state.rows[state.index]?.id !== overlay.row.id) {
     overlay.error = "This agent is not in the list right now; try again when it returns";
     return;

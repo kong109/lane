@@ -196,6 +196,7 @@ describe("capturePromptPane", () => {
 
     expect(await loadPromptHistory(context, row("claude", { session: null }))).toEqual({ preview: "", entries: [] });
     expect(calls.capture).toEqual([]);
+    expect(calls.exec).toEqual([]);
   });
 });
 
@@ -381,6 +382,140 @@ describe("Claude timestamps", () => {
     expect(calls.exec[0].join(" ")).toContain("-S box block call -s session-1 -b block-1 process");
     expect(asked[0].slice(0, 2)).toEqual(["node", "-e"]);
     expect(JSON.parse(Buffer.from(asked[0].at(-1), "base64").toString())).toEqual({ kind: "claude", pid });
+  });
+});
+
+describe("prompts the pane no longer shows", () => {
+  const EMPTY_SCREEN = ["⏺ Done.", "", RULE, "❯ half typed draft", RULE, "  ? for shortcuts"];
+
+  async function conversation(screen, records) {
+    const { pid } = await start();
+    claudeSession(pid, SESSION);
+    jsonl(`.claude/projects/-repo/${SESSION}.jsonl`, records);
+    return harness({ screen, foreground: { pid, name: "claude" } });
+  }
+
+  /** @param {{ context: object }} pane */
+  const entriesOf = async pane => (await loadPromptHistory(pane.context, row("claude"))).entries;
+
+  posix("are all listed, newest first and with no line, repeats included", async () => {
+    const pane = await conversation(EMPTY_SCREEN, [said("continue", 1), said("write the docs", 2), said("continue", 3)]);
+
+    expect(await entriesOf(pane)).toEqual([
+      { line: null, text: "continue", timestamp: ms(3) },
+      { line: null, text: "write the docs", timestamp: ms(2) },
+      { line: null, text: "continue", timestamp: ms(1) },
+    ]);
+  });
+
+  posix("sit around the rows the pane does show, which keep their own lines", async () => {
+    const pane = await conversation(["❯ write the docs", "⏺ ok"], [
+      said("continue", 1), said("write the docs", 2), said("continue", 3),
+    ]);
+
+    expect(await entriesOf(pane)).toEqual([
+      { line: null, text: "continue", timestamp: ms(3) },
+      { line: 0, text: "write the docs", timestamp: ms(2) },
+      { line: null, text: "continue", timestamp: ms(1) },
+    ]);
+  });
+
+  posix("leave the newest of two repeats on its row when a row below has no record", async () => {
+    const pane = await conversation(["❯ continue", "⏺ ok", "❯ not in the record", "⏺ ok"], [
+      said("continue", 1), said("continue", 2),
+    ]);
+
+    expect(await entriesOf(pane)).toEqual([
+      { line: 2, text: "not in the record", timestamp: null },
+      { line: 0, text: "continue", timestamp: ms(2) },
+      { line: null, text: "continue", timestamp: ms(1) },
+    ]);
+  });
+
+  posix("are listed as older than a row with no record in the same stretch", async () => {
+    const pane = await conversation(["❯ from an earlier run", "⏺ ok", "❯ continue", "⏺ ok"], [
+      said("cleared long ago", 1), said("continue", 2),
+    ]);
+
+    expect(await entriesOf(pane)).toEqual([
+      { line: 2, text: "continue", timestamp: ms(2) },
+      { line: 0, text: "from an earlier run", timestamp: null },
+      { line: null, text: "cleared long ago", timestamp: ms(1) },
+    ]);
+  });
+
+  posix("do not take the row of an older prompt they merely start like", async () => {
+    const short = "Review the diff for bugs and fix them";
+    const longer = `${short} all, then push`;
+    const pane = await conversation([`❯ ${short}`, "⏺ ok"], [said(short, 1), said(longer, 2)]);
+
+    expect(await entriesOf(pane)).toEqual([
+      { line: null, text: longer, timestamp: ms(2) },
+      { line: 0, text: short, timestamp: ms(1) },
+    ]);
+  });
+
+  posix("are sanitized and cut to length like the ones on screen", async () => {
+    const pane = await conversation(EMPTY_SCREEN, [
+      said(`\x1b[2Jwipe\x07 \u202ethe\x1b]0;x\x07 screen`, 1),
+      said("x".repeat(30_000), 2),
+      said("\x1b[2J", 3),
+    ]);
+
+    expect(await entriesOf(pane)).toEqual([
+      { line: null, text: "x".repeat(20_000), timestamp: ms(2) },
+      { line: null, text: "wipe the screen", timestamp: ms(1) },
+    ]);
+  });
+
+  posix("come only from the Claude session of the pane's own process", async () => {
+    const { pid } = await start();
+    const { pid: neighbor } = await start();
+    claudeSession(pid, SESSION);
+    claudeSession(neighbor, OTHER);
+    jsonl(".claude/history.jsonl", [
+      { display: "mine", timestamp: ms(1), project: "/repo", sessionId: SESSION },
+      { display: "theirs", timestamp: ms(2), project: "/repo", sessionId: OTHER },
+    ]);
+    const pane = harness({ screen: EMPTY_SCREEN, foreground: { pid } });
+
+    expect(await entriesOf(pane)).toEqual([{ line: null, text: "mine", timestamp: ms(1) }]);
+  });
+
+  posix("come only from the Codex thread of the pane's own process", async () => {
+    const own = rollout(SESSION, [sent("mine", 1)]);
+    const theirs = rollout(OTHER, [sent("theirs", 2)]);
+    const { pid } = await start(AGENT, [own]);
+    await start(AGENT, [theirs]);
+    const { context } = harness({ screen: ["• Done."], foreground: { pid, name: "codex" } });
+
+    expect((await loadPromptHistory(context, row("codex"))).entries).toEqual([
+      { line: null, text: "mine", timestamp: ms(1) },
+    ]);
+  });
+
+  posix("are left out, and the screen kept, when the record cannot be read", async () => {
+    const { pid } = await start();
+    const failures = [
+      async () => ({ code: 1, stdout: "", stderr: "node: not found" }),
+      async () => {
+        throw new Error("timed out");
+      },
+    ];
+    for (const fail of failures) {
+      for (const [screen, entries] of [
+        [EMPTY_SCREEN, []],
+        [["❯ hello", "⏺ hi"], [{ line: 0, text: "hello", timestamp: null }]],
+      ]) {
+        const { context } = harness({ screen, foreground: { pid } });
+        const broken = {
+          ...context,
+          local: { ...context.local, exec: (argv, opts) => (argv[0] === "node" ? fail() : context.local.exec(argv, opts)) },
+        };
+
+        expect(await loadPromptHistory(broken, row("claude"))).toEqual({ preview: `${screen.join("\n")}\n`, entries });
+      }
+    }
   });
 });
 
