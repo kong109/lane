@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 
 import { isClean, normalizeGitPath } from "../git.mjs";
+import { tableColumns } from "./render-table.mjs";
 import { add } from "./dialogs-add.mjs";
 import {
   clamp,
@@ -60,6 +61,81 @@ const help = {
   view() {},
   on(state, _dialog, event) {
     return event.type === "key" ? close(state) : null;
+  },
+};
+
+/** @type {Kind} */
+const warnings = {
+  open(state) {
+    const messages = state.snapshot.warnings.map(plain);
+    if (!messages.length) {
+      state.message = "No scan warnings";
+      return null;
+    }
+    return { kind: "warnings", title: "", messages, page: 0, lines: [], items: [], index: 0, footer: "j next  k previous  Esc close" };
+  },
+  view(dialog) {
+    dialog.title = "Scan warning " + (dialog.page + 1) + " of " + dialog.messages.length;
+    dialog.lines = [dialog.messages[dialog.page]];
+  },
+  on(state, dialog, event) {
+    if (event.type !== "key") return null;
+    if (["Esc", "q", "W"].includes(event.key)) return close(state);
+    if (["Down", "j"].includes(event.key)) dialog.page = clamp(dialog.page + 1, dialog.messages.length);
+    if (["Up", "k"].includes(event.key)) dialog.page = clamp(dialog.page - 1, dialog.messages.length);
+    return null;
+  },
+};
+
+/** @type {Kind} */
+const columns = {
+  click: " ",
+  open(state) {
+    return {
+      kind: "columns", title: state.tab === "worktrees" ? "Worktree columns" : "Agent columns",
+      choices: tableColumns(state), index: 0, items: [], lines: [], reset: false,
+      footer: "Space toggle  Enter save  Esc cancel",
+    };
+  },
+  view(dialog) {
+    dialog.items = dialog.choices.map(({ name, column, visible }) => {
+      const label = name === "number" ? "Number" : name === "window" ? "Window" : column.header;
+      return (visible ? "[x] " : "[ ] ") + label;
+    });
+    dialog.lines = [dialog.warning || "K move up  J move down  r reset"];
+  },
+  on(state, dialog, event) {
+    if (event.type !== "key") return null;
+    const { key } = event;
+    const { choices, index } = dialog;
+    dialog.warning = "";
+    if (key === "Esc" || key === "q") return close(state);
+    if (key === "Enter") {
+      const names = choices.filter(choice => choice.visible).map(choice => choice.name);
+      const pref = state.tab === "worktrees" ? "worktreeColumns" : "agentColumns";
+      state[pref] = dialog.reset ? null : names;
+      return close(state);
+    }
+    if (key === "r") {
+      dialog.choices = tableColumns(state, true);
+      dialog.index = 0;
+      dialog.reset = true;
+    } else if (key === " ") {
+      if (choices[index].visible && choices.filter(c => c.visible).length === 1) {
+        dialog.warning = "Keep at least one column visible";
+        return null;
+      }
+      choices[index].visible = !choices[index].visible;
+      dialog.reset = false;
+    } else if (key === "J" || key === "K" || key === "Left" || key === "Right") {
+      const to = clamp(index + (key === "J" || key === "Right" ? 1 : -1), choices.length);
+      [choices[index], choices[to]] = [choices[to], choices[index]];
+      dialog.index = to;
+      dialog.reset = false;
+    } else {
+      step(dialog, event, VIM);
+    }
+    return null;
   },
 };
 
@@ -297,7 +373,7 @@ const closeWindow = confirmation({
   title: "Close Window",
   verb: "close",
   refuse(row, name) {
-    if (row.main) return "The main worktree has no window to close.";
+    if (row.main) return "Use the multiplexer to close a window on the main worktree.";
     return row.window === false ? `No window is open for '${name}'.` : null;
   },
   ask: (_row, name) => [`Close the window for '${name}'?`, "The worktree and its branch stay."],
@@ -307,6 +383,11 @@ const closeWindow = confirmation({
     failed: `Failed to close window for '${name}'`,
   }),
 });
+
+/** @param {Row} row */
+function untrackedRemote(row) {
+  return row.host !== "local" && row.record === "untracked";
+}
 
 const REMOVING = new WeakMap();
 
@@ -376,7 +457,8 @@ const remove = {
     const row = worktreeUnderCursor(state);
     if (!row) return null;
     const name = nameOf(row);
-    if (row.main) return deny(state, "Cannot remove the main worktree.");
+    if (row.main) return deny(state, "This is the primary checkout. Only linked worktrees can be removed.");
+    if (untrackedRemote(row)) return deny(state, `Manage this untracked worktree on '${plain(row.host)}'.`);
     if (removing(state).has(row.id)) return deny(state, `Already removing '${name}'.`);
     const dirty = await isDirty(services, row);
     return {
@@ -406,7 +488,8 @@ const remove = {
     const branch = row.branch === null
       ? "Detached HEAD, no branch to delete."
       : dialog.keepBranch ? "Branch will be kept." : "Branch will be deleted.";
-    dialog.lines = [`Remove ${dialog.name}?`, "", ...warnings, branch];
+    const location = `${plain(row.host)} · ${plain(row.path)}`;
+    dialog.lines = [`Remove ${dialog.name}?`, location, ...warnings, branch];
     const confirm = !needsForce(dialog) ? "y remove" : dialog.armed ? "y confirm force" : "f force";
     dialog.footer = `${confirm}  n cancel  k ${dialog.keepBranch ? "delete" : "keep"} branch`;
   },
@@ -503,7 +586,7 @@ function sweepCandidates(state, services) {
   const current = holdsCwd(services);
   const rows = (state.snapshot?.worktrees ?? []).filter((row) =>
     (!state.project || row.project === state.project) &&
-    !row.main && !onTrunk(row) && !row.kept && row.record !== "foreign" &&
+    !row.main && !onTrunk(row) && !row.kept && row.record !== "foreign" && !untrackedRemote(row) &&
     !removing(state).has(row.id) && !current(row) && sweepReason(row));
   const manyProjects = new Set(rows.map((row) => row.project)).size > 1;
   return rows.map((row) => {
@@ -589,7 +672,7 @@ const sweep = {
 };
 
 /** @type {Map<string, Kind>} */
-const KINDS = new Map(Object.entries({ help, palette, menu, kill, close: closeWindow, remove, sweep, add, base, project }));
+const KINDS = new Map(Object.entries({ help, warnings, columns, palette, menu, kill, close: closeWindow, remove, sweep, add, base, project }));
 
 /**
  * Open a dialog of `kind` for the row under the cursor and keep that row as its target.

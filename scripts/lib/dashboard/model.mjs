@@ -31,6 +31,7 @@
 /** @typedef {import("../dashboard-table.mjs").DashboardRow} DashboardRow */
 /** @typedef {"agents" | "worktrees"} Tab */
 /** @typedef {"priority" | "project" | "recency" | "natural"} SortMode */
+/** @typedef {"both" | "primary" | "linked"} WorktreeView */
 /** @typedef {"natural" | "age"} WorktreeSort */
 /** @typedef {"normal" | "input" | "filter"} Mode */
 
@@ -57,6 +58,9 @@
  * @typedef {object} Prefs
  * @property {SortMode} sort
  * @property {WorktreeSort} worktreeSort
+ * @property {WorktreeView} worktreeView
+ * @property {string[] | null} agentColumns
+ * @property {string[] | null} worktreeColumns
  * @property {boolean} sessionOnly
  * @property {boolean} hideStale
  * @property {number} previewSize
@@ -71,6 +75,9 @@
  * @property {Tab} tab
  * @property {SortMode} sort
  * @property {WorktreeSort} worktreeSort
+ * @property {WorktreeView} worktreeView
+ * @property {string[] | null} agentColumns
+ * @property {string[] | null} worktreeColumns
  * @property {boolean} sessionOnly
  * @property {boolean} hideStale
  * @property {number} previewSize
@@ -118,6 +125,9 @@ export const THEMES = [
 export const SORT_MODES = ["priority", "project", "recency", "natural"];
 /** @type {WorktreeSort[]} */
 export const WORKTREE_SORTS = ["natural", "age"];
+
+/** @type {WorktreeView[]} */
+const WORKTREE_VIEWS = ["both", "primary", "linked"];
 
 const PREVIEW_MIN = 10;
 const PREVIEW_MAX = 90;
@@ -170,6 +180,9 @@ export function createModel(config = {}, prefs = {}, opts = {}) {
     config,
     tab: firstValid(/** @type {Tab[]} */ (["agents", "worktrees"]), opts.tab),
     sort: firstValid(SORT_MODES, prefs.sort, config.sort_mode),
+    worktreeView: firstValid(WORKTREE_VIEWS, prefs.worktreeView),
+    agentColumns: prefs.agentColumns ?? null,
+    worktreeColumns: prefs.worktreeColumns ?? null,
     worktreeSort: firstValid(WORKTREE_SORTS, prefs.worktreeSort),
     sessionOnly: opts.session ? true : prefs.sessionOnly === true,
     hideStale: prefs.hideStale === true,
@@ -206,7 +219,10 @@ export function createModel(config = {}, prefs = {}, opts = {}) {
 export function preferences(state) {
   return {
     sort: state.sort,
+    agentColumns: state.agentColumns,
+    worktreeColumns: state.worktreeColumns,
     worktreeSort: state.worktreeSort,
+    worktreeView: state.worktreeView,
     sessionOnly: "sessionOnly" in state.saved ? state.saved.sessionOnly === true : state.sessionOnly,
     hideStale: state.hideStale,
     previewSize: "previewSize" in state.saved ? (state.saved.previewSize ?? previewPercent(state.config.preview_size) ?? 60) : state.previewSize,
@@ -330,8 +346,10 @@ function visibleRows(state) {
       if (state.mode === "input" && row.id === state.inputId) return true;
       if (state.sessionOnly && !row.current) return false;
       if (state.hideStale && statusRank(row) === STALE_RANK) return false;
-    } else if (state.project !== null && row.project !== state.project) {
-      return false;
+    } else {
+      if (state.project !== null && row.project !== state.project) return false;
+      if (state.worktreeView === "primary" && !row.main) return false;
+      if (state.worktreeView === "linked" && row.main) return false;
     }
     const text = terms.length > 0 ? haystack(row, tab) : "";
     return terms.every((term) => text.includes(term));
@@ -460,7 +478,7 @@ const needsSession = (_state, row) => needsRow(_state, row) ?? (row?.session ? n
 const needsPr = (_state, row) => needsRow(_state, row) ?? (row?.pr ? null : "No pull request");
 /** @type {NonNullable<Binding["blocked"]>} */
 const needsRemovable = (_state, row) =>
-  needsRow(_state, row) ?? (row?.main ? "The main worktree cannot be removed" : null);
+  needsRow(_state, row) ?? (row?.main ? "This is the primary checkout. Only linked worktrees can be removed." : null);
 
 /**
  * @param {string} type
@@ -530,7 +548,12 @@ const FILTER = {
 };
 
 /** @type {Binding} */
-const SWEEP = { key: "R", label: "Sweep merged and gone worktrees", run: plainEffect("sweep") };
+const SWEEP = {
+  key: "R",
+  label: "Sweep merged and gone worktrees",
+  blocked: state => state.tab === "worktrees" && state.worktreeView === "primary" ? "Press f to show linked worktrees first" : null,
+  run: plainEffect("sweep"),
+};
 
 /** @type {Binding[]} */
 const BINDINGS = [
@@ -549,6 +572,8 @@ const BINDINGS = [
   },
   { key: "Enter", label: "Go to selected agent", tab: "agents", blocked: needsRow, run: rowEffect("jump") },
   { key: "Enter", label: "Jump to worktree", tab: "worktrees", blocked: needsRow, run: rowEffect("jump") },
+  { key: "W", label: "Show scan warnings", run: plainEffect("warnings") },
+  { key: "C", label: "Choose and reorder columns", run: plainEffect("columns") },
   { key: "d", label: "View diff", blocked: needsRow, run: rowEffect("diff") },
   { key: "o", label: "Open PR in browser", blocked: needsPr, run: rowEffect("openPr") },
   { key: "O", label: "Open PR checks in browser", blocked: needsPr, run: rowEffect("checks") },
@@ -596,13 +621,22 @@ const BINDINGS = [
   },
   { key: "c", label: "Commit with agent", tab: "agents", blocked: needsSession, run: rowEffect("commit") },
   { key: "m", label: "Merge with agent", tab: "agents", blocked: needsSession, run: rowEffect("merge") },
+  {
+    key: "f",
+    label: "Cycle primary and linked worktrees",
+    tab: "worktrees",
+    run: (state) => {
+      state.worktreeView = cycle(WORKTREE_VIEWS, state.worktreeView);
+      updateRows(state);
+    },
+  },
   { key: "a", label: "Add worktree", tab: "worktrees", run: plainEffect("add") },
   { key: "r", label: "Remove worktree", blocked: needsRemovable, run: rowEffect("remove") },
   {
     key: "c",
     label: "Close mux window",
     tab: "worktrees",
-    blocked: (state, row) => needsRow(state, row) ?? (row?.window === false ? "No open window" : null),
+    blocked: (state, row) => needsRow(state, row) ?? (row?.window === false ? "No open window to close. The worktree stays on disk." : null),
     run: rowEffect("close"),
   },
   { key: "b", label: "Change base branch", blocked: needsRow, run: rowEffect("base") },

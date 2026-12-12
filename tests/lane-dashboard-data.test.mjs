@@ -3,10 +3,13 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { dashboardTerminal } from "./dashboard-terminal.mjs";
 import { main } from "../scripts/lib/cli.mjs";
 import { dispatch } from "../scripts/lib/commands/dashboard.mjs";
 import { defaultContext } from "../scripts/lib/context.mjs";
 import { refresh, refreshWith } from "../scripts/lib/dashboard/data.mjs";
+import { openDialog } from "../scripts/lib/dashboard/dialogs.mjs";
+import { loadDiff } from "../scripts/lib/dashboard/diff.mjs";
 import { decodeRef, encodeRef } from "../scripts/lib/drivers/rex.mjs";
 import { writeLane } from "../scripts/lib/lanes.mjs";
 
@@ -43,6 +46,7 @@ beforeEach(async () => {
   context.local = {
     ...context.local,
     async exec(argv, opts) {
+      if (argv[0] === "gh") return { code: 1, stdout: "", stderr: "offline" };
       if (argv[0] !== "rex") return exec(argv, opts);
       const remote = argv[2] === "-S";
       const args = argv.slice(remote ? 4 : 2);
@@ -304,6 +308,138 @@ test("shows each host as it answers, keeps rows when another fails, and never wr
   expect(remote[0]).toMatchObject({ lane: null, cwd: controller });
   expect(snapshot.worktrees.find(row => row.project === "org/app")).toMatchObject({ host: "local", cwd: gitPath(app) });
   expect(emitted.at(-1).worktrees).toHaveLength(snapshot.worktrees.length);
+}, 30000);
+
+test("a remote checkout without a lane keeps the scan connection for diff, even in the first frame", async () => {
+  const projects = join(root, "projects");
+  const app = await repo("projects/app");
+  const file = join(app, "note.txt");
+  await writeFile(file, "old\n");
+  git(app, "add", ".");
+  git(app, "commit", "-qm", "note");
+  await writeFile(file, "new\n");
+  const hosts = { box: { projects, os: "linux", tuios: "box-tui" } };
+  context.config = async () => ({ hosts });
+  context.ioFor = async (host, mux) => {
+    if (host !== "box" || mux !== "tuios") throw new Error("missing scan connection");
+    return context.local;
+  };
+  const frames = [];
+  await load(undefined, snapshot => {
+    const row = snapshot.worktrees.find(r => r.host === "box");
+    if (row) frames.push(row);
+  });
+  expect(frames.length).toBeGreaterThan(0);
+  for (const row of frames) expect(row).toMatchObject({ mux: "tuios", lane: null, session: null, window: false });
+  const diff = await loadDiff(context, frames.at(-1), undefined, "wip");
+  expect(diff.files.map(f => f.path)).toEqual(["note.txt"]);
+}, 30000);
+
+test("add lists branches and occupancy from the selected remote clone, including its linked rows", async () => {
+  const first = await repo("projects/first");
+  const second = await repo("projects/second");
+  tree(first, "first-only");
+  const linked = tree(second, "second-only");
+  const hosts = { box: { projects: join(root, "projects"), os: "linux", tuios: "box-tui" } };
+  context.config = async () => ({ hosts });
+  context.ioFor = async (host, mux) => {
+    if (host !== "box" || mux !== "tuios") throw new Error("missing scan connection");
+    return context.local;
+  };
+  const snapshot = await load();
+  for (const path of [first, second, linked]) {
+    const row = snapshot.worktrees.find(r => r.path === gitPath(path));
+    expect(row).toBeDefined();
+    const state = { snapshot, rows: [row], index: 0, tab: "worktrees", baseByProject: {} };
+    await openDialog(state, "add", { context });
+    const expected = ["main", path === first ? "first-only" : "second-only"].sort();
+    expect(state.dialog?.anchor.path).toBe(gitPath(path === first ? first : second));
+    expect(state.dialog.branches.toSorted()).toEqual(expected);
+    expect([...state.dialog.occupied].sort()).toEqual(expected);
+  }
+}, 30000);
+
+test("Worktrees keys reach the scanned remote checkout without a window or explicit mux", async () => {
+  const app = await repo("projects/alpha");
+  const note = join(app, "remote.txt");
+  await writeFile(note, "old\n");
+  git(app, "add", ".");
+  git(app, "commit", "-qm", "remote history");
+  git(app, "branch", "available-topic");
+  await writeFile(note, "new\n");
+  const hosts = { box: { projects: join(root, "projects"), os: "linux", rex: "box-rex" } };
+  context.config = async () => ({ hosts });
+  context.ioFor = async (host, mux) => {
+    if (host !== "box" || mux !== "rex") throw new Error("missing scan connection");
+    return context.local;
+  };
+  await dashboardTerminal(context, { tab: "worktrees" }, async ({ see, type }) => {
+    await see("remote history");
+    await see("primary checkout");
+    await see("uncommitted");
+    type("c");
+    await see("No open window");
+    type("r");
+    await see("Only linked worktrees");
+    type("a");
+    await see("Add Worktree");
+    await see("available-topic");
+    await see("main (in use)");
+    type("\x1b");
+    await see("Add Worktree", false);
+    type("b");
+    await see("Set Base Branch");
+    await see("available-topic");
+    type("\x1b");
+    await see("Set Base Branch", false);
+    type("d");
+    await see("remote.txt");
+    await see("WIP: box/main");
+    type("\t");
+    await see("Review: box/main");
+    type("\t");
+    await see("WIP: box/main");
+    type("a");
+    await see("[1/1]");
+    type("y");
+    await see("No unstaged changes");
+    expect(git(app, "show", ":remote.txt")).toBe("new");
+    type("u");
+    await see("[1/1]");
+    expect(git(app, "show", ":remote.txt")).toBe("old");
+    type("q");
+    await see("WIP: box/main");
+    type("q");
+    await see("remote.txt", false);
+    await see("primary checkout");
+    type("\r");
+    await see("manage it on 'box'");
+  });
+  expect(git(app, "branch", "--format=%(refname:short)")).toBe("available-topic\nmain");
+  expect(git(app, "status", "--porcelain")).toBe("M remote.txt");
+}, 30000);
+
+test("a remote Git ownership refusal can be revisited from either tab via the terminal", async () => {
+  await repo("projects/restricted");
+  const hosts = { box: { projects: join(root, "projects"), os: "linux", tuios: "box-tui" } };
+  context.config = async () => ({ hosts });
+  context.ioFor = async () => ({
+    ...context.local,
+    exec: (argv, opts) => context.local.exec(argv, {
+      ...opts,
+      env: { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(root, "empty") },
+    }),
+  });
+  await dashboardTerminal(context, {}, async ({ see, type, text }) => {
+    await see("W details");
+    for (const keys of ["W", "\tW"]) {
+      type(keys);
+      await see("Scan warning 1 of 1");
+      expect(text().replace(/[│\s]/g, "")).toContain("restricted(Gitownershipcheckfailed)");
+      type("W");
+      await see("Scan warning 1 of 1", false);
+    }
+  });
 }, 30000);
 
 test("marks the agents of the current Rex session and reads other hosts' Rex servers", async () => {

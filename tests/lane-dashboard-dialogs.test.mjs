@@ -140,6 +140,48 @@ async function type(state, services, text) {
   return press(state, services, ...text);
 }
 
+test("W lets users revisit scan warnings and read each affected path", async () => {
+  const state = { snapshot: { warnings: ["host: first", "host: second"] } };
+  await openDialog(state, "warnings", makeServices());
+  expect(state.dialog.lines).toEqual(["host: first"]);
+  await dialogEvent(state, { type: "key", key: "j" }, makeServices());
+  expect(state.dialog.lines).toEqual(["host: second"]);
+  await dialogEvent(state, { type: "key", key: "Esc" }, makeServices());
+  expect(state.dialog).toBeNull();
+});
+
+describe("column picker", () => {
+  test("starts from configuration, toggles and moves columns, applies to one tab, and resets", async () => {
+    const state = makeState({ config: { worktree_columns: ["git", "worktree", "mux"] }, agentColumns: ["title"] });
+    const services = makeServices();
+    await openDialog(state, "columns", services);
+    expect(state.dialog.items.slice(0, 3)).toEqual(["[x] Git", "[x] Worktree", "[x] Mux"]);
+    await press(state, services, "J", "j", " ", "Enter");
+    expect(state.worktreeColumns).toEqual(["worktree", "git"]);
+    expect(state.agentColumns).toEqual(["title"]);
+    await openDialog(state, "columns", services);
+    await press(state, services, " ", "Esc");
+    expect(state.worktreeColumns).toEqual(["worktree", "git"]);
+    await openDialog(state, "columns", services);
+    await press(state, services, "r", "Enter");
+    expect(state.worktreeColumns).toBeNull();
+  });
+
+  test("offers all agent columns and keeps at least one selected even on an empty tab", async () => {
+    const state = makeState({ tab: "agents", rows: [], agentColumns: ["title"] });
+    const services = makeServices();
+    await openDialog(state, "columns", services);
+    expect(state.dialog.items).toContain("[ ] Prompt");
+    expect(state.dialog.items).not.toContain("[ ] Mux");
+    await press(state, services, " ");
+    expect(state.dialog.items[0]).toBe("[x] Title");
+    const machine = state.dialog.items.indexOf("[ ] Machine");
+    await dialogEvent(state, { type: "item", index: machine }, services);
+    await press(state, services, "Enter");
+    expect(state.agentColumns).toEqual(["title", "machine"]);
+  });
+});
+
 describe("help", () => {
   test("lists every shortcut under the title of the active view", async () => {
     const state = makeState({ tab: "agents" });
@@ -364,13 +406,25 @@ describe("kill and close confirmations", () => {
 });
 
 describe("remove", () => {
+  test("untracked remote rows cannot be removed individually or by cleanup", async () => {
+    const remote = row({ host: "box", record: "untracked", merged: "merged" });
+    const state = makeState({ worktrees: [MAIN, remote] });
+    const services = makeServices();
+    await openDialog(state, "remove", services);
+    expect(state.dialog).toBeNull();
+    expect(state.message).toContain("on 'box'");
+    await openDialog(state, "sweep", services);
+    expect(state.dialog.candidates).toEqual([]);
+    expect(services.calls.act).toEqual([]);
+  });
+
   test("removes a clean worktree after y and deletes the branch by default", async () => {
     const state = makeState();
     const services = makeServices();
     await openDialog(state, "remove", services);
     expect(state.dialog).toMatchObject({
       kind: "remove",
-      lines: ["Remove feat-a?", "", "Has unmerged commits.", "Branch will be deleted."],
+      lines: ["Remove feat-a?", "local · /repo__worktrees/feat-a", "Has unmerged commits.", "Branch will be deleted."],
       footer: "y remove  n cancel  k keep branch",
     });
     expect(await press(state, services, "y")).toEqual({ type: "refresh" });
@@ -386,7 +440,7 @@ describe("remove", () => {
     const services = makeServices();
     await openDialog(state, "remove", services);
     await press(state, services, "k");
-    expect(state.dialog.lines).toEqual(["Remove feat-a?", "", "Branch will be kept."]);
+    expect(state.dialog.lines).toEqual(["Remove feat-a?", "local · /repo__worktrees/feat-a", "Branch will be kept."]);
     expect(state.dialog.footer).toBe("y remove  n cancel  k delete branch");
     await press(state, services, "y");
     expect(services.calls.act[0].options).toEqual({ keepBranch: true, force: false });
@@ -451,7 +505,7 @@ describe("remove", () => {
     const state = makeState({ index: 0 });
     await openDialog(state, "remove", makeServices());
     expect(state.dialog).toBeNull();
-    expect(state.message).toBe("Cannot remove the main worktree.");
+    expect(state.message).toContain("primary checkout");
   });
 
   test("removes the worktree an agent row runs in", async () => {

@@ -223,7 +223,7 @@ export function dashboardHints({ state }) {
       { key: "a", label: "Add" },
       { key: "r", label: "Remove" },
       { key: "R", label: "Sweep" },
-      { key: "c", label: "Close" },
+      { key: "c", label: "Close window" },
       { key: "o", label: "PR" },
       { key: "1-9", label: "Jump", press: null },
       { key: "s", label: "Sort", value: state.worktreeSort ?? "natural", active: true },

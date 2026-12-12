@@ -4,6 +4,7 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { Keyboard, Display } from "./dashboard-terminal.mjs";
 import { DASHBOARD_DEFAULTS } from "../scripts/lib/config.mjs";
 import { defaultContext } from "../scripts/lib/context.mjs";
 import { carryOver, runDashboard, runDashboardWith } from "../scripts/lib/dashboard/runtime.mjs";
@@ -52,56 +53,6 @@ function gate() {
     fail = rej;
   });
   return { promise, open, fail };
-}
-
-/** The keyboard: a raw-mode stream the test types into. */
-class Keyboard extends EventEmitter {
-  isTTY = true;
-  isRaw = false;
-  flowing = false;
-  /** @param {boolean} raw */
-  setRawMode(raw) {
-    this.isRaw = raw;
-  }
-  resume() {
-    this.flowing = true;
-  }
-  pause() {
-    this.flowing = false;
-  }
-}
-
-/** The screen: applies the escape sequences the runtime writes, so a test reads what a user would see. */
-class Display extends EventEmitter {
-  isTTY = true;
-  columns = 60;
-  rows = 8;
-  writableNeedDrain = false;
-  /** @type {string[]} */
-  writes = [];
-  /** @type {string[]} */
-  lines = [];
-  /** @type {Set<string>} */
-  modes = new Set(["25", "7"]);
-  cursor = 0;
-
-  /** @param {string} text */
-  write(text) {
-    this.writes.push(text);
-    for (const [, mode, args, final, plain] of text.matchAll(/\x1b\[(\?)?([\d;]*)([A-Za-z])|([^\x1b]+)/g)) {
-      if (plain !== undefined) this.lines[this.cursor] = (this.lines[this.cursor] ?? "") + plain;
-      else if (mode && final === "h") this.modes.add(args);
-      else if (mode && final === "l") this.modes.delete(args);
-      else if (final === "H") this.cursor = Number(args.split(";")[0]) - 1;
-      else if (final === "K") this.lines[this.cursor] = "";
-      else if (final === "J") this.lines = [];
-    }
-    return true;
-  }
-  /** The private modes a terminal starts with: cursor shown, autowrap on, nothing else. */
-  get pristine() {
-    return [...this.modes].sort().join(",") === "25,7";
-  }
 }
 
 /** @param {string} id @param {Record<string, unknown>} [extra] */
@@ -561,9 +512,20 @@ describe("refresh", () => {
 
   test("shows a scan warning once, not on every rescan", async () => {
     const h = await start({ api: { refresh: async () => snap([row("a")], [], ["cannot scan 'far' (timed out)"]) }, timing: { status: 20 } });
-    await h.sees("message=cannot scan 'far' (timed out)");
+    await h.sees("message=W details · cannot scan 'far' (timed out)");
     await until(() => h.screen().includes("message=\n"), "the warning to expire");
     await until(() => h.count("refresh") >= 4);
+    expect(h.screen()).toContain("message=\n");
+  });
+
+  test("summarizes simultaneous warnings once and lets the user reopen details", async () => {
+    const h = await start({
+      api: { refresh: async () => snap([], [], ["box: first", "box: second"]) },
+      timing: { status: 30, noticeRepeat: 1 },
+    });
+    await h.sees("2 scan warnings");
+    expect(h.state.message).toContain("W");
+    await until(() => h.count("refresh") >= 5);
     expect(h.screen()).toContain("message=\n");
   });
 

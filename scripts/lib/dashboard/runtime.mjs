@@ -71,13 +71,13 @@ const MAX_QUEUE = 256;
 const MAX_REMEMBERED = 64;
 const BUSY = "Working… Ctrl+c quits";
 
-const DIALOG_KINDS = ["help", "palette", "menu", "kill", "close", "remove", "sweep", "add", "base", "project"];
+const DIALOG_KINDS = ["help", "warnings", "columns", "palette", "menu", "kill", "close", "remove", "sweep", "add", "base", "project"];
 const NEEDS_ROW = new Set(["jump", "peek", "input", "commit", "merge", "send", "openPr", "checks", "guide", "diff"]);
 /**
  * The key a click on a dialog item stands for. A kind left out only moves the selection,
  * so a click can never confirm a dialog that creates or removes something.
  */
-const ITEM_CLICK_KEYS = { menu: "Enter", palette: "Enter", project: "Enter", base: "Enter", sweep: " " };
+const ITEM_CLICK_KEYS = { menu: "Enter", palette: "Enter", project: "Enter", base: "Enter", sweep: " ", columns: " " };
 
 /** @param {string} key @returns {InputEvent} */
 const keyEvent = (key) => ({ type: "key", key, raw: "" });
@@ -120,6 +120,7 @@ export function carryOver(partial, previous) {
   const pending = (rows) => rows.filter((row) => !reached.has(row.host));
   return {
     ...partial,
+    warnings: [...new Set([...(previous.warnings ?? []), ...(partial.warnings ?? [])])],
     worktrees: [...partial.worktrees, ...pending(previous.worktrees)],
     agents: [...partial.agents, ...pending(previous.agents)],
   };
@@ -448,6 +449,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     requestRender();
   }
 
+  let previousWarnings = new Set();
   async function refresh() {
     if (closed) return;
     if (scan && Date.now() - scan.since < t.refreshTimeout) {
@@ -471,7 +473,11 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
       );
       if (closed || scan !== run) return;
       show(snapshot);
-      for (const warning of snapshot.warnings ?? []) notice(warning);
+      const warnings = snapshot.warnings ?? [];
+      if (warnings.some(warning => !previousWarnings.has(warning))) {
+        say(warnings.length === 1 ? "W details · " + warnings[0] : warnings.length + " scan warnings · W details");
+      }
+      previousWarnings = new Set(warnings);
     } catch (err) {
       if (!closed && scan === run) notice(`Refresh failed: ${messageOf(err)}`);
     }

@@ -302,7 +302,7 @@ describe("reference captures at 124 by 34", () => {
 describe("dashboard views", () => {
   test("agents with status, git, pull request, elapsed time and title", () => {
     expect(screen({ rows: AGENTS, index: 1, preview: PREVIEW }, 110, 18)).toMatchInlineSnapshot(`
-      "  Agents │ Worktrees
+      "  Agents │ Worktrees   C Columns
       ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
         #  Project Worktree       Machine  Git               PR       Status   Time       Title
         1  lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the login flow
@@ -326,7 +326,7 @@ describe("dashboard views", () => {
   test("worktrees with details and git log", () => {
     const log = "abc1234\t2 hours ago\tfeat: add the thing\ndef5678\t3 days ago\tfix: the other thing";
     expect(screen({ tab: "worktrees", rows: AGENTS, index: 1, preview: log }, 110, 20)).toMatchInlineSnapshot(`
-      "  Agents │ Worktrees
+      "  Agents │ Worktrees   f Both   C Columns
       ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
         #  Project Worktree       Machine  Git               PR       Mux  Age  Agent
         1  lane    fix-auth       local    +120 -14 * +3 -1  -        ●    2h   🤖 ⠋
@@ -345,13 +345,13 @@ describe("dashboard views", () => {
       │Agent   💬                            ││                                                                    │
       │Mux     ● active                      ││                                                                    │
       └──────────────────────────────────────┘└────────────────────────────────────────────────────────────────────┘
-        Enter Open │ a Add │ r Remove │ R Sweep │ c Close │ o PR │ s Sort (natural) │ p Project │ q Quit     ? Help"
+        Enter Open │ a Add │ r Remove │ R Sweep │ c Close window │ o PR │ s Sort (natural) │ q Quit          ? Help"
     `);
   });
 
   test("side by side puts the preview on the left", () => {
     expect(screen({ rows: AGENTS, preview: PREVIEW, config: { layout: "side_by_side" } }, 130, 12)).toMatchInlineSnapshot(`
-      "  Agents │ Worktrees
+      "  Agents │ Worktrees   C Columns
       ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
       ┌ Preview: fix-auth ─────────────────────────────────────────────────────────┐  #  Worktree       Status   Time       Title
       │output line 24                                                              │▌ 1  fix-auth       🤖 ⠋     00:01:15   Fix the log…
@@ -368,7 +368,7 @@ describe("dashboard views", () => {
 
   test("a narrow terminal drops columns and hints whole", () => {
     expect(screen({ rows: AGENTS, preview: PREVIEW }, 50, 14)).toMatchInlineSnapshot(`
-      "  Agents │ Worktrees
+      "  Agents │ Worktrees   C Columns
       ──────────────────────────────────────────────────
         #  Worktree       Status   Time       Title
       ▌ 1  fix-auth       🤖 ⠋     00:01:15   Fix the l…
@@ -385,9 +385,15 @@ describe("dashboard views", () => {
     `);
   });
 
+  test("the worktree filter is visible and clickable even with no matching rows", () => {
+    const { lines, hits } = render(state({ tab: "worktrees", worktreeView: "linked" }), 48, 16);
+    expect(lines[0].replace(SGR, "")).toContain("f Linked only");
+    expect(hits).toContainEqual(expect.objectContaining({ action: "key", value: "f", y: 0 }));
+  });
+
   test("empty worktrees tab", () => {
     expect(screen({ tab: "worktrees" }, 70, 10)).toMatchInlineSnapshot(`
-      "  Agents │ Worktrees
+      "  Agents │ Worktrees   f Both   C Columns
       ──────────────────────────────────────────────────────────────────────
 
 
@@ -396,7 +402,7 @@ describe("dashboard views", () => {
       │(no worktree selected)       ││                                     │
       │                             ││                                     │
       └─────────────────────────────┘└─────────────────────────────────────┘
-        Enter Open │ a Add │ r Remove │ R Sweep │ c Close │ q Quit   ? Help"
+        Enter Open │ a Add │ r Remove │ R Sweep │ q Quit             ? Help"
     `);
   });
 
@@ -550,10 +556,41 @@ describe("diff views", () => {
 describe("dialogs", () => {
   const over = (/** @type {object} */ dialog) => screen({ rows: AGENTS, index: 1, preview: PREVIEW, dialog }, 100, 20);
 
+  test("distinguishes clones on the same host and keeps the checkout name visible in long paths", () => {
+    const clone = { ...FIXTURE_WORKTREE, handle: null, host: "box", path: "/a/long/path/to/the/second/clone/fixture-vm" };
+    const rows = [{ ...FIXTURE_WORKTREE, host: "box" }, clone];
+    const shown = screen({ tab: "worktrees", rows, index: 1 }, 124, 34);
+    expect(shown.split("\n")[4]).toContain("fixture-vm");
+    expect(shown).toContain("primary checkout");
+    expect(shown).toMatch(/Path +….*\/fixture-vm/);
+  });
+
+  test("picked columns follow the requested order even without a PR or remote", () => {
+    const panel = screen({ rows: [agent()], agentColumns: ["pr", "title", "machine"] }, 100, 16);
+    expect(panel.split("\n")[2].trim().split(/\s+/)).toEqual(["PR", "Title", "Machine"]);
+    expect(panel).toContain("local");
+    expect(panel).not.toContain("fix-auth  local");
+  });
+
+  test("a narrow table favors the first columns the user picked", () => {
+    const view = { rows: [agent()], agentColumns: ["machine", "status", "time", "title"] };
+    const header = screen(view, 22, 14).split("\n")[2];
+    expect(header.trim().split(/\s+/)).toEqual(["Machine", "Status"]);
+  });
+
+  test("a long warning wraps to reveal its reason on narrow screens", () => {
+    const message = "buildhost: Cannot list worktrees in C:\\Users\\dev\\projects\\app (Git ownership check failed)";
+    const dialog = { kind: "warnings", title: "Scan warning 1 of 3", lines: [message], items: [], index: 0, footer: "Esc close" };
+    const shown = screen({ dialog }, 48, 12);
+    expect(shown).toContain("buildhost");
+    expect(shown).toContain("ownership check");
+    expect(shown).toContain("Esc close");
+  });
+
   test("row menu opens under the selected row", () => {
     const menu = { kind: "menu", title: "Agent actions", lines: [], items: ["Jump to agent  Enter", "Peek agent         p", "View diff          d"], index: 1, footer: "" };
     expect(over(menu)).toMatchInlineSnapshot(`
-      "  Agents │ Worktrees
+      "  Agents │ Worktrees   C Columns
       ────────────────────────────────────────────────────────────────────────────────────────────────────
         #  Project Worktree       Machine  Git               PR       Status   Time       Title
         1  lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the login f…
@@ -585,7 +622,7 @@ describe("dialogs", () => {
 
   test("kill confirmation", () => {
     expect(over({ kind: "kill", title: "Kill Agent", lines: ["Kill working agent 'fix-auth'?"], items: [], index: 0, footer: "y kill  n cancel" })).toMatchInlineSnapshot(`
-      "  Agents │ Worktrees
+      "  Agents │ Worktrees   C Columns
       ────────────────────────────────────────────────────────────────────────────────────────────────────
         #  Project Worktree       Machine  Git               PR       Status   Time       Title
         1  lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the login f…
@@ -608,10 +645,19 @@ describe("dialogs", () => {
     `);
   });
 
+  test("narrow removal confirmations keep the host, checkout name and branch decision visible", () => {
+    const lines = ["Remove topic?", "box · /work/team/long-path/to/project__worktrees/topic", "Branch will be kept."];
+    const dialog = { kind: "remove", title: "Remove Worktree", lines, items: [], index: 0, footer: "y remove  n cancel" };
+    const shown = screen({ dialog }, 40, 10);
+    expect(shown).toContain("box · ");
+    expect(shown).toContain("/topic");
+    expect(shown).toContain("Branch will be kept.");
+  });
+
   test("remove confirmation with warnings", () => {
     const lines = ["Remove fix-auth?", "", "Has uncommitted changes.", "Has unmerged commits.", "Branch will be deleted."];
     expect(over({ kind: "remove", title: "Remove Worktree", lines, items: [], index: 0, footer: "f force  n cancel  k keep branch" })).toMatchInlineSnapshot(`
-      "  Agents │ Worktrees
+      "  Agents │ Worktrees   C Columns
       ────────────────────────────────────────────────────────────────────────────────────────────────────
         #  Project Worktree       Machine  Git               PR       Status   Time       Title
         1  lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the login f…
@@ -637,7 +683,7 @@ describe("dialogs", () => {
   test("sweep checklist", () => {
     const items = ["[x] old-one (merged)", "[ ] other (gone, dirty)"];
     expect(over({ kind: "sweep", title: "Sweep", lines: [], items, index: 1, footer: "Space toggle  Enter remove (1)  Esc cancel" })).toMatchInlineSnapshot(`
-      "  Agents │ Worktrees
+      "  Agents │ Worktrees   C Columns
       ────────────────────────────────────────────────────────────────────────────────────────────────────
         #  Project Worktree       Machine  Git               PR       Status   Time       Title
         1  lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the login f…
@@ -663,7 +709,7 @@ describe("dialogs", () => {
   test("base picker with a query", () => {
     const items = ["main (current)", "develop", "release/1"];
     expect(over({ kind: "base", title: "Set Base Branch", lines: [], items, index: 1, query: "e", footer: "Enter set base  Esc cancel" })).toMatchInlineSnapshot(`
-      "  Agents │ Worktrees
+      "  Agents │ Worktrees   C Columns
       ────────────────────────────────────────────────────────────────────────────────────────────────────
         #  Project Worktree       Machine  Git               PR       Status   Time       Title
         1  lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the login f…
@@ -718,13 +764,13 @@ describe("click regions", () => {
     expect(hitAt(hits, 60, 12)).toMatchObject({ action: "preview" });
     expect(hitAt(hits, 2, 19)).toEqual({ x: 2, y: 19, w: 7, h: 1, action: "key", value: "i" });
     expect(hitAt(hits, 123, 19)).toEqual({ x: 117, y: 19, w: 7, h: 1, action: "key", value: "?" });
-    const keys = hits.filter((hit) => hit.action === "key").map((hit) => hit.value);
+    const keys = hits.filter((hit) => hit.action === "key" && hit.y > 0).map((hit) => hit.value);
     expect(keys).toEqual(["i", "d", "o", "s", "F", "f", "Tab", "q", "?"]);
   });
 
   test("worktree footer keys", () => {
     const { hits } = render(state({ tab: "worktrees", rows: AGENTS }), 140, 20);
-    const keys = hits.filter((hit) => hit.action === "key").map((hit) => hit.value);
+    const keys = hits.filter((hit) => hit.action === "key" && hit.y > 0).map((hit) => hit.value);
     expect(keys).toEqual(["Enter", "a", "r", "R", "c", "o", "s", "p", "Tab", "q", "?"]);
   });
 
@@ -755,7 +801,7 @@ describe("click regions", () => {
     const { lines, hits } = render(state({ dialog: ADD }), 124, 34);
     const item = locate(lines, "fix/login-bug");
     expect(hitAt(hits, item.x, item.y)).toMatchObject({ action: "item", value: 2 });
-    const keys = hits.filter((hit) => hit.action === "key").map((hit) => hit.value);
+    const keys = hits.filter((hit) => hit.action === "key" && hit.y > 0).map((hit) => hit.value);
     expect(keys).toEqual(["Enter", "Ctrl+b", "Ctrl+p", "Esc"]);
     const sweep = { kind: "sweep", title: "Sweep", lines: [], items: ["[x] one (merged)"], index: 0, footer: "Space toggle  Enter remove (1)  Esc cancel" };
     const sweepKeys = render(state({ dialog: sweep }), 100, 20).hits.filter((hit) => hit.action === "key");
@@ -983,7 +1029,7 @@ describe("geometry", () => {
   });
 });
 
-const REFERENCE_AGENTS = `  Agents │ Worktrees
+const REFERENCE_AGENTS = `  Agents │ Worktrees   C Columns
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 #  Project Worktree  Git   Status   Time       Title
 
@@ -1018,7 +1064,7 @@ const REFERENCE_AGENTS = `  Agents │ Worktrees
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
   i Input │ d Diff │ o PR │ 1-9 Jump │ s Sort (priority) │ F Scope (all) │ f Stale (shown) │ Tab Worktrees │ q Quit  ? Help`;
 
-const REFERENCE_WORKTREES = `  Agents │ Worktrees
+const REFERENCE_WORKTREES = `  Agents │ Worktrees   f Both   C Columns
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   #  Project   Worktree  Git   Mux  Age  Agent
 ▌ 1  fixture   main      -     -    <1m  -
@@ -1034,6 +1080,8 @@ const REFERENCE_WORKTREES = `  Agents │ Worktrees
 
 ┌ fixture ─────────────────────────────┐┌ Git Log ─────────────────────────────────────────────────────────────────────────┐
 │Branch  main                          ││7f0a81a  14 seconds ago  init                                                     │
+│Type    primary checkout              ││                                                                                  │
+│Path    /work/fixture                 ││                                                                                  │
 │Base    main                          ││                                                                                  │
 │Mux     - none                        ││                                                                                  │
 │                                      ││                                                                                  │
@@ -1048,12 +1096,10 @@ const REFERENCE_WORKTREES = `  Agents │ Worktrees
 │                                      ││                                                                                  │
 │                                      ││                                                                                  │
 │                                      ││                                                                                  │
-│                                      ││                                                                                  │
-│                                      ││                                                                                  │
 └──────────────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────┘
-  Enter Open │ a Add │ r Remove │ R Sweep │ c Close │ o PR │ s Sort (natural) │ p Project │ Tab Agents │ q Quit      ? Help`;
+  Enter Open │ a Add │ r Remove │ R Sweep │ c Close window │ o PR │ s Sort (natural) │ p Project │ q Quit            ? Help`;
 
-const REFERENCE_HELP = `  Agents │ Worktrees
+const REFERENCE_HELP = `  Agents │ Worktrees   C Columns
 ────────────────────────────────────────╭ Dashboard ───────────────────────────────╮────────────────────────────────────────
 #  Project Worktree  Git   Status   Time│                                          │
                                         │        ?  · Show help                    │
@@ -1088,7 +1134,7 @@ const REFERENCE_HELP = `  Agents │ Worktrees
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
   i Input │ d Diff │ o PR │ 1-9 Jump │ s Sort (priority) │ F Scope (all) │ f Stale (shown) │ Tab Worktrees │ q Quit  ? Help`;
 
-const REFERENCE_PALETTE = `  Agents │ Worktrees
+const REFERENCE_PALETTE = `  Agents │ Worktrees   C Columns
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 #  Project Worktree  Git   Status   Time       Title
 
@@ -1123,7 +1169,7 @@ const REFERENCE_PALETTE = `  Agents │ Worktrees
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
   i Input │ d Diff │ o PR │ 1-9 Jump │ s Sort (priority) │ F Scope (all) │ f Stale (shown) │ Tab Worktrees │ q Quit  ? Help`;
 
-const REFERENCE_ADD = `  Agents │ Worktrees
+const REFERENCE_ADD = `  Agents │ Worktrees   f Both   C Columns
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   #  Project   Worktree  Git   Mux  Age  Agent
 ▌ 1  fixture   main      -     -    <1m  -
@@ -1139,10 +1185,10 @@ const REFERENCE_ADD = `  Agents │ Worktrees
                          │> feature-auth                                                          │
 ┌ fixture ───────────────│  feature-dashboard                                                     │────────────────────────┐
 │Branch  main            │  fix/login-bug                                                         │                        │
-│Base    main            │  fix/logout-bug                                                        │                        │
-│Mux     - none          │  release/0.2.0                                                         │                        │
-│                        │  testb                                                                 │                        │
-│                        │ Worktree for existing branch 'feature-auth'                            │                        │
+│Type    primary checkout│  fix/logout-bug                                                        │                        │
+│Path    /work/fixture   │  release/0.2.0                                                         │                        │
+│Base    main            │  testb                                                                 │                        │
+│Mux     - none          │ Worktree for existing branch 'feature-auth'                            │                        │
 │                        │ Enter select  ^b base  ^p PRs  Esc cancel                              │                        │
 │                        │                                                                        │                        │
 │                        ╰ Base: feature-dashboard ───────────────────────────────────────────────╯                        │
@@ -1156,4 +1202,4 @@ const REFERENCE_ADD = `  Agents │ Worktrees
 │                                      ││                                                                                  │
 │                                      ││                                                                                  │
 └──────────────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────┘
-  Enter Open │ a Add │ r Remove │ R Sweep │ c Close │ o PR │ s Sort (natural) │ p Project │ Tab Agents │ q Quit      ? Help`;
+  Enter Open │ a Add │ r Remove │ R Sweep │ c Close window │ o PR │ s Sort (natural) │ p Project │ q Quit            ? Help`;

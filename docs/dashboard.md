@@ -12,9 +12,25 @@ lane dashboard --json --mux rex
 
 Piping the output or redirecting standard input selects the snapshot. Use `--once` to get the same table in a terminal. Use `--json` for the machine-readable snapshot. See [snapshot fields](../README.md#inspect-worktrees-across-hosts).
 
+Press `W` on either tab to read scan warnings. Use `j` and `k` to move between warnings and `Esc` to close. If Git reports an ownership check failure, the affected checkout is missing from the list until Git can read it under the account running Lane on that host.
+
+## Which projects appear
+
+On the local machine, Lane starts with the current repository and the worktrees and controller checkouts recorded by Lane. On each remote host, it also looks for Git repositories directly inside that host's configured projects directory. The interactive view can discover more repositories from running agents. Git lists the primary checkout and linked worktrees of each repository Lane finds.
+
+Two clones of the same project can both be on the same branch. Select a primary checkout to see its path in the details panel.
+
+## Customize the table
+
+Press `C` or click **Columns** on either tab. Move with the arrow keys or `j` and `k`. Press `Space` or click a column to toggle it. Use `K` to move the selected column up and `J` to move it down. Use `r` inside the picker to restore the configured layout. Press `Enter` to save or `Esc` to cancel.
+
+Each tab remembers its own selection and order. When space is tight, Lane keeps the first columns you chose and hides columns from the right. The picker keeps at least one column selected.
+
+On **Worktrees**, press `f` or click the view name to cycle through **Both**, **Primary only**, and **Linked only**. This setting works alongside project and text filters and survives a restart. It uses Git's primary checkout flag, so a linked worktree on `main` still counts as linked.
+
 ## Find a lane
 
-Use `j` and `k` or the arrow keys to move. Press `/` and type part of a name. Press `Enter` to accept the filter or `Esc` to clear it. Press `s` to change the sort order. Use `T` to cycle through color themes.
+Use `j` and `k` or the arrow keys to move. Press `/` and type part of a name. Press `Enter` to accept the filter or `Esc` to clear it. Press `s` to change the sort order. On Agents, priority puts waiting agents first, followed by done, working and then stalled or unknown agents. The most recent state change breaks ties. Worktrees supports natural order and age, newest first. Use `T` to cycle through color themes.
 
 Click a tab to change views. Click a row to select it, double-click to jump, or right-click to see its actions. The mouse wheel moves through the table or scrolls the preview. Click a command in the footer to run it.
 
@@ -59,9 +75,11 @@ Press `a` in the work-in-progress view to work through unstaged hunks. Staging c
 
 ## Manage worktrees
 
-On **Worktrees**, press `a` and type a branch name. Use `Tab` to complete it, `Ctrl+b` to choose a base, or `Ctrl+p` to choose a pull request.
+The primary checkout is the original working directory of a clone, even when it has another branch checked out. Lane dims its name and protects it from removal. The Mux column shows `●` when Lane has an open window for the row. A dash means there is no known window to close. You can still use `d` to inspect changes.
 
-To keep a worktree and close its window, use `c`. To remove the worktree, use `r` and check the branch and path in the confirmation. Review whether Lane will keep the branch before you confirm.
+On **Worktrees**, press `a` and type a branch name. The picker lists branches in the selected clone, including which ones are already checked out there. Creating a lane uses the local controller checkout and the project’s placement settings. Selecting a remote row does not override those settings. Use `Tab` to complete it, `Ctrl+b` to choose a base, or `Ctrl+p` to choose a pull request.
+
+Use `c` to close a linked worktree’s window and keep the checkout. For a primary checkout, close its window directly in the multiplexer. To remove a linked worktree, use `r` and check the host and path in the confirmation. Manage untracked remote worktrees on their host. Review whether Lane will keep the branch before you confirm.
 
 Press `R` to review a group of worktrees for removal. A closed pull request or a missing upstream alone leaves the row unchecked. Selecting one of these rows keeps the branch. Use `Space` to change a selection. Press `Esc` to cancel or `Enter` to remove the selected worktrees.
 

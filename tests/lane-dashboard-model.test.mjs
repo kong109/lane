@@ -202,6 +202,48 @@ describe("sorting", () => {
 });
 
 describe("filters", () => {
+  test("f cycles the worktree view by Git role, independently of branch and Agents filters", () => {
+    const state = loaded({ tab: "worktrees" });
+    const worktrees = [
+      worktree("clone", { main: true, branch: "release" }),
+      worktree("linked", { branch: "main", host: "box" }),
+      worktree("detached", { branch: null }),
+    ];
+    const snapshot = { ...state.snapshot, worktrees };
+    setSnapshot(state, snapshot);
+    expect(state.worktreeView).toBe("both");
+    expect(state.rows).toHaveLength(3);
+    press(state, "f");
+    expect(ids(state)).toEqual(["clone"]);
+    expect(press(state, "R")).toBeNull();
+    press(state, "f");
+    expect(ids(state).sort()).toEqual(["detached", "linked"]);
+    setSnapshot(state, snapshot);
+    expect(ids(state)).not.toContain("clone");
+    press(state, "Tab");
+    expect(state.rows).toHaveLength(4);
+    press(state, "f", "Tab");
+    expect(state.worktreeView).toBe("linked");
+    expect(state.rows).toHaveLength(2);
+    press(state, "f");
+    expect(state.rows).toHaveLength(3);
+  });
+
+  test("type, project and search filters combine and an empty result can be cycled", () => {
+    const state = loaded({ tab: "worktrees" });
+    state.project = "lane";
+    state.filter = "w-new";
+    press(state, "f");
+    expect(ids(state)).toEqual([]);
+    press(state, "f");
+    expect(ids(state)).toEqual(["w-new"]);
+    const saved = preferences(state);
+    expect(createModel({}, saved).worktreeView).toBe("linked");
+    expect(createModel({}, { worktreeView: "unknown" }).worktreeView).toBe("both");
+    expect(state.project).toBe("lane");
+    expect(state.filter).toBe("w-new");
+  });
+
   test("f hides stale agents and F keeps the current session only", () => {
     const state = loaded();
     press(state, "f");
@@ -411,10 +453,12 @@ describe("effects", () => {
   test("the main worktree cannot be removed and a closed window cannot be closed", () => {
     const state = loaded({ tab: "worktrees" });
     expect(press(state, "r")).toBeNull();
-    expect(state.message).toBe("The main worktree cannot be removed");
+    expect(state.message).toContain("primary checkout");
     press(state, "End");
     expect(press(state, "c")).toBeNull();
-    expect(state.message).toBe("No open window");
+    expect(state.message).toContain("No open window");
+    expect(state.message).toContain("worktree");
+    expect(press(state, "W")).toEqual({ type: "warnings" });
   });
 
   test("Backspace goes to the last agent and recordJump toggles the pair", () => {
@@ -535,6 +579,9 @@ describe("view settings", () => {
     expect(preferences(state)).toEqual({
       sort: "project",
       worktreeSort: "age",
+      agentColumns: null,
+      worktreeColumns: null,
+      worktreeView: "both",
       sessionOnly: true,
       hideStale: true,
       previewSize: 70,
@@ -564,7 +611,7 @@ describe("commands", () => {
   test("agents list their keys and leave out what cannot run", () => {
     const state = loaded();
     expect(keys(state)).toEqual([
-      "1-9", "Tab", "Enter", "d", "p", "s", "F", "f", "i", "c", "m", "r", "b", "g", "X", "R",
+      "1-9", "Tab", "Enter", "W", "C", "d", "p", "s", "F", "f", "i", "c", "m", "r", "b", "g", "X", "R",
       "Ctrl+u", "Ctrl+d", "+", "-", "/", "j", "k", "x", "T", ":", "?", "q",
     ]);
   });
@@ -583,7 +630,7 @@ describe("commands", () => {
   test("worktrees list their own keys", () => {
     const state = loaded({ tab: "worktrees" });
     expect(keys(state)).toEqual([
-      "1-9", "Tab", "Enter", "d", "a", "c", "b", "R", "s", "p",
+      "1-9", "Tab", "Enter", "W", "C", "d", "f", "a", "c", "b", "R", "s", "p",
       "Ctrl+u", "Ctrl+d", "+", "-", "/", "j", "k", "T", ":", "?", "q",
     ]);
     press(state, "j");
@@ -593,7 +640,7 @@ describe("commands", () => {
 
   test("an empty table offers no row commands", () => {
     const state = createModel();
-    expect(keys(state)).toEqual(["Tab", "s", "F", "f", "R", "+", "-", "/", "x", "T", ":", "?", "q"]);
+    expect(keys(state)).toEqual(["Tab", "W", "C", "s", "F", "f", "R", "+", "-", "/", "x", "T", ":", "?", "q"]);
   });
 
   test("input and filter modes list only their own keys", () => {

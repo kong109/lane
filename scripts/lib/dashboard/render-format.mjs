@@ -56,7 +56,10 @@ import { PLAIN, clean } from "./render-text.mjs";
  * @property {Record<string, any>} [config]
  * @property {"agents" | "worktrees"} tab
  * @property {string} [sort]
+ * @property {string[] | null} [agentColumns]
+ * @property {string[] | null} [worktreeColumns]
  * @property {string} [worktreeSort]
+ * @property {"both" | "primary" | "linked"} [worktreeView]
  * @property {boolean} [sessionOnly]
  * @property {boolean} [hideStale]
  * @property {number} [previewSize]
@@ -145,7 +148,7 @@ export function agentName(row) {
 export function worktreeLabel(row) {
   const handle = clean(row.handle ?? basename(row.path));
   const branch = row.branch === null || row.branch === undefined ? null : clean(row.branch);
-  if (row.main) return branch ?? handle;
+  if (row.main && (!handle || handle === clean(basename(row.project)))) return branch ?? handle;
   return branch !== null && branch !== handle ? `${handle} →${branch}` : handle;
 }
 

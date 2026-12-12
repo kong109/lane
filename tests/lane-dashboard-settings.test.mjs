@@ -133,6 +133,7 @@ describe("dashboard preferences", () => {
     expect((await loadSettings(context)).prefs).toEqual({
       sort: "project",
       worktreeSort: "natural",
+      worktreeView: "both",
       sessionOnly: false,
       hideStale: false,
       previewSize: 30,
@@ -164,6 +165,7 @@ describe("dashboard preferences", () => {
       prefs: JSON.stringify({
         sort: "sideways",
         worktreeSort: 7,
+        worktreeView: "arbitrary",
         sessionOnly: "yes",
         previewSize: 5,
         theme: "",
@@ -175,6 +177,7 @@ describe("dashboard preferences", () => {
     expect((await loadSettings(context)).prefs).toEqual({
       sort: "priority",
       worktreeSort: "natural",
+      worktreeView: "both",
       sessionOnly: false,
       hideStale: false,
       previewSize: 60,
@@ -232,4 +235,22 @@ describe("dashboard preferences", () => {
     await saveSettings(context, { sort: "natural" });
     expect(JSON.parse(await readFile(prefsFile, "utf8"))).toEqual({ sort: "natural" });
   });
+});
+
+test("saves the worktree view separately from the agent filters", async () => {
+  const { context } = await workspace();
+  await saveSettings(context, { worktreeView: "primary" });
+  await saveSettings(context, { hideStale: true });
+  expect((await loadSettings(context)).prefs).toMatchObject({ worktreeView: "primary", hideStale: true });
+});
+
+test("column orders survive independent saves and can be reset per tab", async () => {
+  const { context } = await workspace();
+  await saveSettings(context, { agentColumns: ["status", "title"] });
+  await saveSettings(context, { worktreeColumns: ["machine", "project"] });
+  expect((await loadSettings(context)).prefs).toMatchObject({
+    agentColumns: ["status", "title"], worktreeColumns: ["machine", "project"],
+  });
+  await saveSettings(context, { agentColumns: null });
+  expect((await loadSettings(context)).prefs).toMatchObject({ agentColumns: null, worktreeColumns: ["machine", "project"] });
 });
