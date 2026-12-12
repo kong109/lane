@@ -1085,7 +1085,8 @@ describe("--diff", () => {
       }
       await writeFile(join(dir, "note.txt"), "wip\n");
     }
-    return { dir, context: { ...context, stdout: null, stderr: { write() {} } } };
+    // Git reports the worktree with forward slashes, on Windows too, and so do scanned rows.
+    return { dir: dir.replaceAll("\\", "/"), context: { ...context, stdout: null, stderr: { write() {} } } };
   }
 
   test("opens the working directory's uncommitted changes when no agent runs there", async () => {

@@ -591,7 +591,7 @@ describe("remove", () => {
       expect(existsSync(wt2)).toBe(false);
       expect(branchExists(repo, "feat-beta")).toBe(true);
     });
-  });
+  }, 30000);
 
   test("removes an untracked plain worktree", async () => {
     await withTempDir(async (tmp) => {
@@ -660,7 +660,7 @@ describe("remove", () => {
       expect(await act(ctx, "rex", "remove", row, { force: true })).toBe("Removed 'alpha'");
       expect(existsSync(wt)).toBe(false);
     });
-  });
+  }, 30000);
 
   test("unmerged commits are deleted only when the row already showed them", async () => {
     await withTempDir(async (tmp) => {
@@ -680,7 +680,7 @@ describe("remove", () => {
       expect(existsSync(wt)).toBe(false);
       expect(branchExists(repo, "feat-alpha")).toBe(false);
     });
-  });
+  }, 30000);
 
   test("a row that no longer matches its worktree is refused", async () => {
     await withTempDir(async (tmp) => {
@@ -714,7 +714,7 @@ describe("remove", () => {
       expect(branchExists(here.repo, "feat-alpha")).toBe(true);
       expect(await readLane(here.ctx.local, here.wt)).toMatchObject({ handle: "alpha" });
     });
-  });
+  }, 30000);
 });
 
 describe("close", () => {

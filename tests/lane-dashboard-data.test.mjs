@@ -13,6 +13,8 @@ import { writeLane } from "../scripts/lib/lanes.mjs";
 let root, context, output, errors, rex, rexCalls, seenBy;
 const date = "2026-06-01T00:00:00Z";
 const NOW = "2026-06-03T00:00:00.000Z";
+// Rows carry Git-style paths, which differ from the native ones only on Windows.
+const gitPath = path => path.replaceAll("\\", "/");
 
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), "lane dashboard data ")));
@@ -157,8 +159,8 @@ test("lists every worktree and one agent row for each window of a lane", async (
   expect(snapshot.worktrees.map(row => row.order)).toEqual([0, 1, 2]);
   const worktree = snapshot.worktrees[2];
   expect(worktree).toMatchObject({
-    id: `w:local:${one}`, host: "local", project: "org/app", handle: "one", path: one, record: "lane",
-    mux: "rex", session: primary, cwd: one, status: "working", title: "Fix login bug", elapsed: 60,
+    id: `w:local:${gitPath(one)}`, host: "local", project: "org/app", handle: "one", path: gitPath(one), record: "lane",
+    mux: "rex", session: primary, cwd: gitPath(one), status: "working", title: "Fix login bug", elapsed: 60,
     kind: "claude", base: "main", git: null, pr: null, current: false,
   });
   expect(worktree.lane).toEqual(record);
@@ -167,7 +169,7 @@ test("lists every worktree and one agent row for each window of a lane", async (
   expect(snapshot.agents).toHaveLength(2);
   expect(snapshot.agents[0]).toMatchObject({
     id: "a:local:b1", session: primary, status: "working", title: "Fix login bug", elapsed: 60, kind: "claude",
-    window: true, path: one, branch: "one", handle: "one", mux: "rex", cwd: one, base: "main",
+    window: true, path: gitPath(one), branch: "one", handle: "one", mux: "rex", cwd: gitPath(one), base: "main",
   });
   expect(snapshot.agents[1]).toMatchObject({ id: "a:local:b2", session: extra, status: "waiting", title: "Review", elapsed: 5 });
   expect(snapshot.agents.every(row => row.lane.handle === "one")).toBe(true);
@@ -218,16 +220,16 @@ test("finds Rex agents that no lane started and ties each to its worktree", asyn
   expect(snapshot.agents.map(row => row.order)).toEqual([0, 1, 2, 3, 4]);
   const [explore, codex, second, laneAgent, pi] = snapshot.agents;
   expect(explore).toMatchObject({
-    lane: null, handle: null, mux: "rex", project: "org/app", branch: "loose", path: loose, status: "working",
-    elapsed: 120, kind: "claude", title: "Explore", current: true, window: true, stale: false, cwd: loose,
+    lane: null, handle: null, mux: "rex", project: "org/app", branch: "loose", path: gitPath(loose), status: "working",
+    elapsed: 120, kind: "claude", title: "Explore", current: true, window: true, stale: false, cwd: gitPath(loose),
   });
   expect(decodeRef(explore.session)).toMatchObject({ kind: "pane", host: null, sessionId: "s1", windowId: "w1", blockId: "b1" });
-  expect(codex).toMatchObject({ lane: null, project: "org/other", branch: "main", path: other, status: "-", kind: "codex", current: true });
+  expect(codex).toMatchObject({ lane: null, project: "org/other", branch: "main", path: gitPath(other), status: "-", kind: "codex", current: true });
   expect(second).toMatchObject({ handle: "managed", status: "waiting", title: "Second pane", current: false });
   expect(second.lane.handle).toBe("managed");
   expect(laneAgent).toMatchObject({ handle: "managed", session: own, title: "Lane work" });
   expect(pi).toMatchObject({
-    lane: null, project: "notes", path: notes, branch: null, record: "untracked", status: "done", kind: "pi", cwd: notes,
+    lane: null, project: "notes", path: gitPath(notes), branch: null, record: "untracked", status: "done", kind: "pi", cwd: gitPath(notes),
   });
   // The lane's own pane is read through its driver, never a second time through Rex.
   expect(rexCalls.filter(call => call.includes("-b b9 "))).toEqual([]);
@@ -297,10 +299,10 @@ test("shows each host as it answers, keeps rows when another fails, and never wr
   const remote = snapshot.worktrees.filter(row => row.host === "slow");
   expect(remote.map(row => row.branch)).toEqual(["main", "far-topic"]);
   expect(remote.find(row => row.branch === "far-topic")).toMatchObject({
-    id: `w:slow:${farTree}`, handle: "far-topic", cwd: controller, record: "lane",
+    id: `w:slow:${gitPath(farTree)}`, handle: "far-topic", cwd: controller, record: "lane",
   });
   expect(remote[0]).toMatchObject({ lane: null, cwd: controller });
-  expect(snapshot.worktrees.find(row => row.project === "org/app")).toMatchObject({ host: "local", cwd: app });
+  expect(snapshot.worktrees.find(row => row.project === "org/app")).toMatchObject({ host: "local", cwd: gitPath(app) });
   expect(emitted.at(-1).worktrees).toHaveLength(snapshot.worktrees.length);
 }, 30000);
 
@@ -358,16 +360,16 @@ test("fills Git details once per worktree and keeps them while the next refresh 
   const details = { merged: "unmerged", checks: "fail", git: { added: 3, deleted: 1, branchAdded: 9, branchDeleted: 2, gone: false }, base: "release" };
   const enrich = async (_context, rows, mux, baseByProject) => {
     asked.push({ paths: rows.map(row => row.path), mux, baseByProject });
-    return rows.map(row => (row.path === topic ? { ...row, ...details, pr: { number: 7 } } : { ...row }));
+    return rows.map(row => (row.path === gitPath(topic) ? { ...row, ...details, pr: { number: 7 } } : { ...row }));
   };
 
   const snapshot = await refreshWith(context, "rex", null, { "org/app": "release" }, { enrich });
 
-  expect(asked).toEqual([{ paths: [app, topic], mux: "rex", baseByProject: { "org/app": "release" } }]);
+  expect(asked).toEqual([{ paths: [gitPath(app), gitPath(topic)], mux: "rex", baseByProject: { "org/app": "release" } }]);
   for (const row of [snapshot.worktrees[1], snapshot.agents[0]]) {
-    expect(row).toMatchObject({ path: topic, ...details, pr: { number: 7 }, handle: "topic" });
+    expect(row).toMatchObject({ path: gitPath(topic), ...details, pr: { number: 7 }, handle: "topic" });
   }
-  expect(snapshot.worktrees[0]).toMatchObject({ path: app, git: null, pr: null, base: null });
+  expect(snapshot.worktrees[0]).toMatchObject({ path: gitPath(app), git: null, pr: null, base: null });
 
   const emitted = [];
   const failing = async () => {
@@ -382,7 +384,7 @@ test("refresh loads Git details on demand", async () => {
   const app = await repo("app");
   context.cwd = app;
   const snapshot = await refresh(context, undefined, null);
-  expect(snapshot.worktrees.map(row => [row.id, row.branch])).toEqual([[`w:local:${app}`, "main"]]);
+  expect(snapshot.worktrees.map(row => [row.id, row.branch])).toEqual([[`w:local:${gitPath(app)}`, "main"]]);
   expect(snapshot.agents).toEqual([]);
 }, 30000);
 
@@ -407,7 +409,7 @@ test("opens the interactive dashboard on a terminal and prints a snapshot everyw
     expect(await dispatch(context, args, terminal(true))).toBe(0);
     expect(output).toContain("org/app");
   }
-  expect(JSON.parse(output)).toMatchObject({ unreachable: [], worktrees: [{ branch: "main", path: app }] });
+  expect(JSON.parse(output)).toMatchObject({ unreachable: [], worktrees: [{ branch: "main", path: gitPath(app) }] });
   output = "";
   expect(await dispatch(context, { tab: "agents" }, terminal(false))).toBe(0);
   expect(output.split("\n")[0]).toMatch(/^HOST +PROJECT +BRANCH/);

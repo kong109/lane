@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 import {
   covers, currentRexSession, knownKind, locateBlocks, probeAgents, rexCall, rexTarget,
 } from "../scripts/lib/dashboard/data-rex.mjs";
@@ -141,7 +142,7 @@ test("runs the Rex CLI for one host and finds the session it runs in", async () 
   };
 
   expect(await rexCall(context, "box")(["ls", "--json"])).toEqual({ location: { session_id: "s1" } });
-  expect(ran[0]).toEqual([["/opt/rex/bin/rex", "--autostart=false", "-S", "box", "ls", "--json"], { timeoutMs: 8000 }]);
+  expect(ran[0]).toEqual([[join("/opt/rex/bin", "rex"), "--autostart=false", "-S", "box", "ls", "--json"], { timeoutMs: 8000 }]);
   await expect(rexCall(context, null)(["fail"])).rejects.toThrow("no such host");
 
   expect(await currentRexSession(context)).toBe("s1");

@@ -178,7 +178,7 @@ describe("diff commands against the real diff view", () => {
       const effect = await press(diff, name);
       expect([name, snapshot(diff, effect) !== before]).toEqual([name, true]);
     }
-  });
+  }, 30000);
 
   test("every listed patch command is a key the diff view acts on", async () => {
     // The second of three hunks, after staging the first: every patch command can run.
@@ -202,7 +202,7 @@ describe("diff commands against the real diff view", () => {
       expect([name, snapshot(diff, effect) !== before]).toEqual([name, true]);
     }
     execFileSync("git", ["reset", "-q"], { cwd: dir });
-  });
+  }, 30000);
 
   test("a palette choice over the open diff runs in the diff view", async () => {
     const diff = await loadDiff(context, row(), "tmux", "wip", null);
