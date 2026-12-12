@@ -88,6 +88,7 @@ const SHAPES = {
   project: { layout: "list", width: (screen) => clamp(Math.floor(screen.w / 2), 36, 60), height: pickerHeight },
   sweep: { layout: "list", width: (_screen, content) => Math.max(44, content + 6), item: checkItem },
   menu: { layout: "list", width: (_screen, content) => clamp(content + 6, 24, 48), item: commandItem },
+  sort: { layout: "list", width: (_screen, content) => clamp(content + 6, 24, 48), item: commandItem },
   kill: { layout: "text", width: (_screen, content) => Math.max(34, content + 4) },
   close: { layout: "text", width: (_screen, content) => Math.max(34, content + 4) },
   remove: { layout: "text", width: (_screen, content) => Math.max(44, content + 4) },

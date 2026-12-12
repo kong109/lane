@@ -108,7 +108,7 @@ describe("jumping and peeking", () => {
     const app = await start({ config: { close_on_jump: false } });
     expect(app.order()).toBe("bravo charlie alpha");
     await app.sees("output of near s-bravo");
-    app.type("sss"); // priority, project, recency, natural
+    app.type("sn"); // sort picker: natural
     await until(() => app.order() === "alpha bravo charlie", "snapshot order");
     expect(app.selected()).toBe("bravo");
     app.type("p");

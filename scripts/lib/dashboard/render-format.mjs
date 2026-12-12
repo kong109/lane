@@ -20,6 +20,8 @@ import { PLAIN, clean } from "./render-text.mjs";
  * @property {number} [order] window ordinal
  * @property {string | null} [base]
  * @property {string | null} [prompt]
+ * @property {string} [sessionName]
+ * @property {string} [tabName]
  * @property {{ added: number, deleted: number, branchAdded: number, branchDeleted: number, gone: boolean } | null} [git]
  * @property {{ number: number, title: string, url: string, state: "OPEN" | "CLOSED" | "MERGED", checks: "pending" | "pass" | "fail" | null, issues: string } | null} [pr]
  * @typedef {DashboardRow & RowExtras} Row
@@ -78,7 +80,7 @@ import { PLAIN, clean } from "./render-text.mjs";
  * @property {Diff | null} [diff]
  * @property {number} [spinner] animation frame; derived from the clock when absent
  *
- * @typedef {{ x: number, y: number, w: number, h: number, action: "row" | "tab" | "key" | "preview" | "file" | "item", value?: number | string }} Hit
+ * @typedef {{ x: number, y: number, w: number, h: number, iconX?: number, action: "row" | "tab" | "key" | "preview" | "file" | "item", value?: number | string }} Hit
  *
  * @typedef {object} Frame everything one render pass shares
  * @property {State} state

@@ -77,6 +77,16 @@ export function clean(value) {
 }
 
 /**
+ * A session or tab name as the dashboard shows and sorts it.
+ *
+ * @param {unknown} value
+ * @returns {string} "" when there is nothing to show
+ */
+export function nameText(value) {
+  return clean(value).trim();
+}
+
+/**
  * @param {string} cluster
  * @returns {number}
  */

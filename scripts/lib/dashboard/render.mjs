@@ -3,6 +3,8 @@ import { drawDialog } from "./render-dialog.mjs";
 import { drawDiff } from "./render-diff.mjs";
 import { dashboardHints, drawFilterPrompt, drawHints, drawInputPrompt, drawStatus } from "./render-footer.mjs";
 import { drawPreview, drawTabs, drawWorktreePreview } from "./render-panels.mjs";
+import { drawPinnedPreview, drawPromptOverlay } from "./render-prompts.mjs";
+import { shownPin } from "./prompt-overlay.mjs";
 import { drawTable } from "./render-table.mjs";
 import { clean } from "./render-text.mjs";
 import { SPINNER_FRAMES, iconsFor, paletteFor } from "./render-theme.mjs";
@@ -62,7 +64,9 @@ function drawDashboard(frame, screen) {
   const { selectedY } = drawTable(frame, table);
   const pageSize = Math.max(0, table.h - 1);
   if (preview) {
+    const pin = shownPin(state);
     if (state.tab === "worktrees") drawWorktreePreview(frame, preview);
+    else if (pin) drawPinnedPreview(frame, preview, pin);
     else drawPreview(frame, preview);
   }
 
@@ -127,6 +131,7 @@ export function render(state, width, height) {
   let anchor = null;
   if (columns > 0 && rows > 0) {
     if (state.diff) pageSize = drawDiff(frame, screen);
+    else if (state.prompts) drawPromptOverlay(frame, screen);
     else ({ pageSize, anchor } = drawDashboard(frame, screen));
     if (state.dialog) {
       // Only the dialog takes clicks while it is open.

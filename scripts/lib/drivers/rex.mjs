@@ -2986,17 +2986,20 @@ export function createDriver(deps = {}) {
       if (!ref.blockId) {
         throw new LaneError("notFound", "cannot capture a reference without a block ID");
       }
-      const args = ["capture", "-s", ref.sessionId, "-b", ref.blockId, "--trim", "--unwrap"];
+      // Physical rows keep their wrapping and the blank rows under the last output,
+      // so a row's index counts the lines of scrollback the terminal scrolls by.
+      const physical = opts.physical === true;
+      const args = ["capture", "-s", ref.sessionId, "-b", ref.blockId, ...(physical ? [] : ["--trim", "--unwrap"])];
       let res = await runRex(ref.host, opts.styled ? [...args, "--format=vt"] : args);
       if (opts.styled && res.code !== 0 && /(?:unknown|unsupported|invalid|unrecognized).*--format/i.test(res.stderr)) {
         res = await runRex(ref.host, args);
       }
       if (res.code !== 0) failRex(res, "rex capture");
-      const raw = res.stdout;
+      const raw = physical ? res.stdout.replace(/\r?\n$/, "") : res.stdout;
       if (typeof opts?.lines === "number" && opts.lines >= 0) {
         if (opts.lines === 0) return "";
         const lines = raw.split("\n");
-        if (lines.length > 0 && lines[lines.length - 1] === "") {
+        if (!physical && lines.length > 0 && lines[lines.length - 1] === "") {
           lines.pop();
         }
         return lines.slice(-opts.lines).join("\n");

@@ -28,9 +28,12 @@
  * - Open the help dialog with `helpCommands(state)`, which also lists shortcuts that cannot run now.
  */
 
+import { nameText } from "./render-text.mjs";
+import { scrollPin, shownPin, unpin } from "./prompt-overlay.mjs";
+
 /** @typedef {import("../dashboard-table.mjs").DashboardRow} DashboardRow */
 /** @typedef {"agents" | "worktrees"} Tab */
-/** @typedef {"priority" | "project" | "recency" | "natural"} SortMode */
+/** @typedef {"priority" | "project" | "recency" | "natural" | "session" | "tab"} SortMode */
 /** @typedef {"both" | "primary" | "linked"} WorktreeView */
 /** @typedef {"natural" | "age"} WorktreeSort */
 /** @typedef {"normal" | "input" | "filter"} Mode */
@@ -39,6 +42,7 @@
  * @typedef {DashboardRow & {
  *   id: string, lane: object | null, mux: string | null, session: string | null, cwd: string | null,
  *   title: string, elapsed: number | null, kind: string | null, current: boolean, order: number,
+ *   sessionName?: string, tabName?: string,
  *   base: string | null,
  *   git: { added: number, deleted: number, branchAdded: number, branchDeleted: number, gone: boolean } | null,
  *   pr: { number: number, title: string, url: string, state: "OPEN" | "CLOSED" | "MERGED",
@@ -96,6 +100,8 @@
  * @property {boolean} loading
  * @property {object | null} dialog
  * @property {object | null} diff
+ * @property {import("./prompt-overlay.mjs").PromptOverlay | null} prompts open prompt history list
+ * @property {import("./prompt-overlay.mjs").PromptPin | null} pin preview held at a past prompt
  * @property {boolean} tip
  * @property {number} pageSize
  * @property {number} [previewRows]
@@ -121,10 +127,29 @@ export const THEMES = [
   "teal-drift",
 ];
 
-/** @type {SortMode[]} */
-export const SORT_MODES = ["priority", "project", "recency", "natural"];
-/** @type {WorktreeSort[]} */
-export const WORKTREE_SORTS = ["natural", "age"];
+/**
+ * What the sort picker offers on each tab, in the order shown. The first entry is the
+ * default. Project takes `o` because `j` and `k` move the cursor in list dialogs.
+ *
+ * @type {{ agents: Array<{ key: string, mode: SortMode, label: string }>,
+ *   worktrees: Array<{ key: string, mode: WorktreeSort, label: string }> }}
+ */
+export const SORT_CHOICES = {
+  agents: [
+    { key: "p", mode: "priority", label: "Priority" },
+    { key: "o", mode: "project", label: "Project" },
+    { key: "r", mode: "recency", label: "Recency" },
+    { key: "n", mode: "natural", label: "Natural" },
+    { key: "s", mode: "session", label: "Session" },
+    { key: "t", mode: "tab", label: "Tab" },
+  ],
+  worktrees: [
+    { key: "n", mode: "natural", label: "Natural" },
+    { key: "a", mode: "age", label: "Age" },
+  ],
+};
+export const SORT_MODES = SORT_CHOICES.agents.map(({ mode }) => mode);
+export const WORKTREE_SORTS = SORT_CHOICES.worktrees.map(({ mode }) => mode);
 
 /** @type {WorktreeView[]} */
 const WORKTREE_VIEWS = ["both", "primary", "linked"];
@@ -202,6 +227,8 @@ export function createModel(config = {}, prefs = {}, opts = {}) {
     loading: true,
     dialog: null,
     diff: null,
+    prompts: null,
+    pin: null,
     tip: true,
     pageSize: 10,
     inputId: null,
@@ -286,12 +313,25 @@ const byElapsed = (a, b) => compareKnown(a.elapsed, b.elapsed);
 /** @type {Compare} */
 const byOrder = (a, b) => compareKnown(a.order, b.order);
 
+/**
+ * @param {"sessionName" | "tabName"} field
+ * @returns {Compare} by name ignoring case, rows without one last
+ */
+const byName = (field) => (a, b) => {
+  const left = nameText(a[field]);
+  const right = nameText(b[field]);
+  if (!left || !right) return Number(!left) - Number(!right);
+  return compareText(left, right);
+};
+
 /** @type {Record<SortMode, Compare[]>} */
 const AGENT_SORTS = {
   priority: [byRank, byElapsed, byOrder],
   project: [(a, b) => compareText(a.project, b.project), byRank, byElapsed, byOrder],
   recency: [byElapsed, byOrder],
   natural: [byOrder],
+  session: [byName("sessionName"), byName("tabName"), byOrder],
+  tab: [byName("tabName"), byName("sessionName"), byOrder],
 };
 
 /** @type {Record<WorktreeSort, Compare[]>} */
@@ -328,7 +368,7 @@ function sortRows(rows, keys) {
 function haystack(row, tab) {
   const fields =
     tab === "agents"
-      ? [row.project, row.handle, row.branch, row.title]
+      ? [row.project, row.handle, row.branch, row.title, row.kind, row.sessionName, row.tabName]
       : [row.project, row.handle, row.branch, row.path];
   return fields.filter((field) => typeof field === "string").join("\n").toLowerCase();
 }
@@ -447,6 +487,8 @@ function setTab(state, tab) {
  * @param {number} delta lines toward history when positive
  */
 function scrollPreview(state, delta) {
+  const pin = shownPin(state);
+  if (pin) return scrollPin(pin, delta, state.previewRows ?? 1);
   const lines = state.preview === "" ? 0 : state.preview.split("\n").length;
   state.previewScroll = Math.max(0, Math.min(state.previewScroll + delta, Math.max(0, lines - 1)));
 }
@@ -578,16 +620,8 @@ const BINDINGS = [
   { key: "o", label: "Open PR in browser", blocked: needsPr, run: rowEffect("openPr") },
   { key: "O", label: "Open PR checks in browser", blocked: needsPr, run: rowEffect("checks") },
   { key: "p", label: "Peek at agent", tab: "agents", blocked: needsSession, run: rowEffect("peek") },
-  {
-    key: "s",
-    label: "Cycle sort mode",
-    tab: "agents",
-    run: (state) => {
-      state.sort = cycle(SORT_MODES, state.sort);
-      state.message = `Sort: ${state.sort}`;
-      updateRows(state);
-    },
-  },
+  { key: "H", label: "Show prompt history", tab: "agents", blocked: needsSession, run: rowEffect("prompts") },
+  { key: "s", label: "Choose sort order", tab: "agents", run: plainEffect("sort") },
   {
     key: "F",
     label: "Toggle session filter",
@@ -643,16 +677,7 @@ const BINDINGS = [
   { key: "g", label: "Open remote host guide", tab: "agents", blocked: needsSession, run: rowEffect("guide") },
   { key: "X", label: "Kill selected agent", tab: "agents", blocked: needsSession, run: rowEffect("kill") },
   SWEEP,
-  {
-    key: "s",
-    label: "Cycle sort mode",
-    tab: "worktrees",
-    run: (state) => {
-      state.worktreeSort = cycle(WORKTREE_SORTS, state.worktreeSort);
-      state.message = `Sort: ${state.worktreeSort}`;
-      updateRows(state);
-    },
-  },
+  { key: "s", label: "Choose sort order", tab: "worktrees", run: plainEffect("sort") },
   { key: "p", label: "Switch project", tab: "worktrees", run: plainEffect("project") },
   {
     key: "Ctrl+u",
@@ -697,6 +722,7 @@ const SILENT = {
   "Shift+Tab": (state) => setTab(state, state.tab === "agents" ? "worktrees" : "agents"),
   "Ctrl+c": () => ({ type: "quit" }),
   Esc: (state) => {
+    if (unpin(state)) return null;
     if (state.filter === "") return { type: "quit" };
     state.filter = "";
     updateRows(state);

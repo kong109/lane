@@ -95,7 +95,7 @@
 /**
  * The `dashboard` mapping of the user config and the project config, merged by `loadDashboardConfig`.
  * @typedef {object} DashboardConfig
- * @property {"priority" | "project" | "recency" | "natural"} sort_mode
+ * @property {"priority" | "project" | "recency" | "natural" | "session" | "tab"} sort_mode
  * @property {readonly string[]} agent_columns
  * @property {readonly string[]} worktree_columns
  * @property {"stacked" | "side_by_side"} layout
@@ -182,6 +182,8 @@
  * @property {string} now
  * @property {string} [title]
  * @property {string} [app]
+ * @property {string} [sessionName] Herdr workspace or TUIOS session label, absent when unnamed
+ * @property {string} [tabName] Herdr tab, or TUIOS named workspace or window, absent when unnamed
  */
 
 /**
@@ -255,8 +257,8 @@
  * @property {(host: string | null, opts: OpenOpts) => Promise<string>} open
  * @property {(session: string, text: string, opts: { submit: boolean, paste: boolean }) => Promise<void>} send
  * @property {(session: string, keys: string[]) => Promise<void>} keys
- * @property {(session: string, opts: { lines?: number, styled?: boolean }) => Promise<string>} capture
- * @property {(session: string) => Promise<AgentObservation | null>} status
+ * @property {(session: string, opts: { lines?: number, styled?: boolean, physical?: boolean }) => Promise<string>} capture
+ * @property {(session: string, opts?: { names?: boolean }) => Promise<AgentObservation | null>} status
  * @property {(sessions: string[]) => Promise<Map<string, AgentObservation | null>>} [statusMany]
  * @property {(session: string, onChange: (seen: AgentObservation | null) => void, signal: AbortSignal) => Promise<void>} watch
  * @property {(session: string) => Promise<boolean>} alive

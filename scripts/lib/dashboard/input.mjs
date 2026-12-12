@@ -141,15 +141,36 @@ function csi(s, final) {
   // Private-marker parameters and intermediates only appear in terminal
   // responses (device attributes, mode reports), which the dashboard drops.
   if (intermediates || /^[<=>?]/.test(params)) return { length };
-  const [first, mod] = params.split(";");
+  const [first, mod, third] = params.split(";");
+  // Enter with modifiers: kitty's `CSI 13;mod u`, and xterm's modifyOtherKeys `CSI 27;mod;13 ~`.
+  if (finalByte === "u") return enter(first, mod, whole);
   if (finalByte === "~") {
     if (first === "200") return { length, pasteStart: true };
+    if (first === "27") return enter(third, mod, whole);
     const name = TILDE_KEYS[/** @type {keyof typeof TILDE_KEYS} */ (first)];
     return name ? keyToken(withModifiers(name, mod), whole) : { length };
   }
   const name = LETTER_KEYS[/** @type {keyof typeof LETTER_KEYS} */ (finalByte)];
   if (!name) return { length };
   return keyToken(finalByte === "Z" ? name : withModifiers(name, mod), whole);
+}
+
+const KEYPAD_ENTER = "57414";
+const KEY_RELEASE = "3";
+const SHIFT_ALT_CTRL = 7;
+
+/**
+ * @param {string | undefined} code
+ * @param {string | undefined} param modifier, then optionally `:event-type`
+ * @param {string} raw
+ * @returns {Token}
+ */
+function enter(code, param, raw) {
+  const [mod, type] = (param ?? "").split(":");
+  // Caps Lock (64) and Num Lock (128) do not change what the key means.
+  const bits = (Number(mod || 1) - 1) & ~(64 | 128);
+  if ((code !== "13" && code !== KEYPAD_ENTER) || type === KEY_RELEASE || bits < 0 || bits > SHIFT_ALT_CTRL) return { length: raw.length };
+  return keyToken(withModifiers("Enter", String(bits + 1)), raw);
 }
 
 /**

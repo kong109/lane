@@ -2,6 +2,9 @@ import { basename } from "node:path";
 import { normalizeGitPath } from "../git.mjs";
 import { LaneError } from "../errors.mjs";
 import { projectOf } from "../lanes.mjs";
+import { loadRexArt } from "./rex-art.mjs";
+import { agentImages } from "./agent-images.mjs";
+import { openPrompts, PROMPT_SERVICES, promptEvent, reconcilePin, selectedPrompt } from "./prompt-overlay.mjs";
 import { loadSettings, saveSettings } from "./settings.mjs";
 
 /**
@@ -12,7 +15,7 @@ import { loadSettings, saveSettings } from "./settings.mjs";
  *   | { type: "paste", text: string }
  *   | { type: "mouse", x: number, y: number, button: "left" | "right" | "up" | "down" }} InputEvent
  * @typedef {{ type: string, row?: Row, event?: InputEvent, key?: string, text?: string }} Effect
- * @typedef {{ x: number, y: number, w: number, h: number, action: string, value?: any }} Hit
+ * @typedef {{ x: number, y: number, w: number, h: number, iconX?: number, action: string, value?: any }} Hit
  * @typedef {{ tab?: "agents" | "worktrees", session?: boolean, diff?: boolean, previewSize?: number, mux?: string }} DashboardOpts
  */
 
@@ -20,6 +23,7 @@ import { loadSettings, saveSettings } from "./settings.mjs";
  * The sibling modules the runtime drives. `runDashboard` loads the real ones, and a test passes its own.
  *
  * @typedef {object} Modules
+ * @property {typeof loadRexArt} [loadRexArt]
  * @property {{ loadSettings: Function, saveSettings: Function }} settings
  * @property {{ createModel: Function, setSnapshot: Function, updateRows: Function, preferences: Function, recordJump: Function, helpCommands: Function, commands: Function, handleEvent: Function, hitAt: Function }} model
  * @property {{ render: (state: any, width: number, height: number) => { lines: string[], hits: Hit[], pageSize: number } }} render
@@ -29,6 +33,7 @@ import { loadSettings, saveSettings } from "./settings.mjs";
  * @property {{ loadDiff: Function, diffEvent: Function }} diff
  * @property {{ openDialog: Function, dialogEvent: Function }} dialogs
  * @property {{ createDecoder: (emit: (event: InputEvent) => void) => { write(chunk: Buffer | string): void, end(): void } }} input
+ * @property {typeof PROMPT_SERVICES} [prompts] prompt history services, when not the real ones
  */
 
 /**
@@ -71,13 +76,13 @@ const MAX_QUEUE = 256;
 const MAX_REMEMBERED = 64;
 const BUSY = "Working… Ctrl+c quits";
 
-const DIALOG_KINDS = ["help", "warnings", "columns", "palette", "menu", "kill", "close", "remove", "sweep", "add", "base", "project"];
-const NEEDS_ROW = new Set(["jump", "peek", "input", "commit", "merge", "send", "openPr", "checks", "guide", "diff"]);
+const DIALOG_KINDS = ["help", "warnings", "columns", "palette", "menu", "kill", "close", "remove", "sweep", "add", "base", "project", "sort"];
+const NEEDS_ROW = new Set(["jump", "peek", "input", "commit", "merge", "send", "openPr", "checks", "guide", "diff", "prompts"]);
 /**
  * The key a click on a dialog item stands for. A kind left out only moves the selection,
  * so a click can never confirm a dialog that creates or removes something.
  */
-const ITEM_CLICK_KEYS = { menu: "Enter", palette: "Enter", project: "Enter", base: "Enter", sweep: " ", columns: " " };
+const ITEM_CLICK_KEYS = { menu: "Enter", palette: "Enter", project: "Enter", base: "Enter", sort: "Enter", sweep: " ", columns: " " };
 
 /** @param {string} key @returns {InputEvent} */
 const keyEvent = (key) => ({ type: "key", key, raw: "" });
@@ -131,31 +136,37 @@ export function carryOver(partial, previous) {
  * @param {any} output
  */
 function createScreen(output) {
+  const icons = new Map();
+  const images = agentImages(icons);
   /** @type {string[]} */
   let shown = [];
   return {
+    icons,
     size: () => ({ width: Math.max(1, output.columns || 80), height: Math.max(1, output.rows || 24) }),
     enter() {
       shown = [];
-      output.write(ENTER);
+      output.write(images.clear() + ENTER);
     },
-    leave: () => output.write(LEAVE),
+    leave: () => output.write(images.clear() + LEAVE),
     /** Forget the last frame, so the next one repaints every line. */
     invalidate() {
       shown = [];
-      output.write("\x1b[2J");
+      output.write(images.clear() + "\x1b[2J");
     },
-    /** @param {string[]} lines @param {number} height */
-    paint(lines, height) {
+    /** @param {string[]} lines @param {number} height @param {Hit[]} hits @param {Row[]} rows */
+    paint(lines, height, hits, rows) {
+      const dirty = new Set();
       let out = "";
       for (let y = 0; y < height; y++) {
         const line = lines[y] ?? "";
         if (line === shown[y]) continue;
+        dirty.add(y);
         shown[y] = line;
         // Erase before writing: after a full-width line the cursor sits on the last column,
         // and erasing from there would take the last character with it.
         out += `\x1b[${y + 1};1H\x1b[0m\x1b[2K${line}`;
       }
+      out += images.paint(hits, rows, dirty);
       if (out) output.write(`\x1b[?2026h${out}\x1b[0m\x1b[?2026l`);
     },
   };
@@ -191,7 +202,7 @@ export async function runDashboard(context, opts = {}) {
   return runDashboardWith(
     context,
     opts,
-    { settings: { loadSettings, saveSettings }, model, render, data, metadata, actions, diff, dialogs, input: decoder },
+    { loadRexArt, settings: { loadSettings, saveSettings }, model, render, data, metadata, actions, diff, dialogs, input: decoder },
     {
       input,
       output,
@@ -216,6 +227,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
   const t = { ...TIMING, ...timing };
   const { input, output } = terminal;
   const { model } = modules;
+  const prompts = modules.prompts ?? PROMPT_SERVICES;
   const mux = opts.mux;
   const screen = createScreen(output);
 
@@ -344,7 +356,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
       frame = { hits, pageSize };
       state.pageSize = pageSize;
       state.previewRows = Math.max(1, (hits.find(hit => hit.action === "preview")?.h ?? 2) - 2);
-      screen.paint(lines, height);
+      screen.paint(lines, height, hits, state.rows);
     } catch (err) {
       finish(1, err);
     }
@@ -382,6 +394,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
    */
   function settle() {
     holdInputTarget();
+    reconcilePin(state);
     const row = currentRow();
     const key = row ? `${state.tab}\0${row.id}` : "";
     if (key !== preview.key) {
@@ -580,6 +593,41 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     say(note || `Sent ${what} to ${labelOf(row)}`);
   }
 
+  /**
+   * Not awaited by the event queue: a slow host must not hold up Esc. A result that arrives after
+   * the list closed lands on an object nothing shows.
+   * @param {Row} row
+   */
+  function showPrompts(row) {
+    const overlay = openPrompts(state, row);
+    call(() => prompts.loadPromptHistory(quiet, row))
+      .then(
+        (history) => {
+          overlay.history = history;
+        },
+        (err) => {
+          overlay.error = `History unavailable: ${plain(messageOf(err))}`;
+        },
+      )
+      .then(requestRender);
+  }
+
+  /** @param {import("./prompt-overlay.mjs").PromptOverlay} overlay */
+  async function jumpToSelectedPrompt(overlay) {
+    const entry = selectedPrompt(overlay);
+    if (!entry) return;
+    overlay.error = "";
+    try {
+      await call(() => prompts.jumpToPrompt(quiet, overlay.row, overlay.history, entry));
+    } catch (err) {
+      overlay.error = `Jump failed: ${plain(messageOf(err))}`;
+      return;
+    }
+    state.prompts = null;
+    model.recordJump(state, overlay.row.id);
+    if (config.close_on_jump) return finish(0);
+  }
+
   /** @type {{ row: Row, base: string | null } | null} The row a diff was opened for, whatever is selected now. */
   let diffTarget = null;
 
@@ -668,6 +716,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     merge: (_, row) => send(row, config.merge, "the merge prompt"),
     send: (effect, row) => send(row, effect.text ?? "", "your comment"),
     diff: (_, row) => openDiff(row, "wip"),
+    prompts: (_, row) => showPrompts(row),
     closeDiff: () => {
       cwdRoot = null;
       state.diff = null;
@@ -743,6 +792,10 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
 
   /** @param {InputEvent} event */
   async function route(event) {
+    if (state.prompts) {
+      if (promptEvent(state, event, frame.hits) === "jump") await jumpToSelectedPrompt(state.prompts);
+      return;
+    }
     if (state.dialog) {
       const key = event.type === "mouse" ? dialogMouse(event) : event;
       if (!key) return;
@@ -924,14 +977,21 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     throw err;
   }
 
+  modules.loadRexArt?.(context.env, state.theme?.endsWith("light")).then(icons => {
+    if (closed || !icons.size) return;
+    for (const [kind, png] of icons) screen.icons.set(kind, png);
+    requestRender();
+  });
   ticker = setInterval(requestRender, t.tick);
-  later(t.typeahead, () => {
+  function acceptInput() {
     accepting = true;
     if (opts.diff) {
       queue.push(openCwdDiff);
       drain();
     }
-  });
+  }
+  if (t.typeahead > 0) later(t.typeahead, acceptInput);
+  else acceptInput();
   requestRender();
   refresh();
   return done;

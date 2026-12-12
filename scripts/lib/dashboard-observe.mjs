@@ -37,7 +37,7 @@ export async function observeDashboard(context, lanes, unreachable, sessionsSeen
   const agentsDown = new Set();
   const [windows, agents] = await Promise.all([
     probeWindows(context, sessions, unreachable),
-    observeLanes(context, sessions, agentsDown),
+    observeLanes(context, sessions, agentsDown, { names: true }),
   ]);
   for (const host of agentsDown) unreachable.add(host);
 

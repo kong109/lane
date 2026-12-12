@@ -166,6 +166,7 @@ const DEFAULT_TIMINGS = Object.freeze({
   remotePollIntervalMs: 1_000,
   socketRpcTimeoutMs: 3_000,
   clockProbeTimeoutMs: 10_000,
+  labelCacheMs: 5_000,
 });
 
 // Pane input goes directly to the raw-mode worker. Leave room for metadata
@@ -1761,6 +1762,45 @@ export function createDriver(deps = {}) {
     return snapshot;
   }
 
+  /** @type {Map<string, { at: number, read: Promise<Record<string, any> | null> }>} */
+  const labelSnapshots = new Map();
+
+  /**
+   * One snapshot per host for a whole refresh, which reads status one pane at a time.
+   *
+   * @param {string | null} host
+   */
+  function labelSnapshot(host) {
+    const at = now().getTime();
+    let cached = labelSnapshots.get(hostKey(host));
+    if (!cached || at - cached.at >= timings.labelCacheMs) {
+      cached = { at, read: readSnapshot(host, { signal: AbortSignal.timeout(2_000) }).catch(() => null) };
+      labelSnapshots.set(hostKey(host), cached);
+    }
+    return cached.read;
+  }
+
+  /**
+   * @param {HerdrRef} ref
+   * @returns {Promise<{ sessionName?: string, tabName?: string }>}
+   */
+  async function paneNames(ref) {
+    const snapshot = await labelSnapshot(ref.host);
+    const entries = (list) => (Array.isArray(list) ? list.filter(isPlainObject) : []);
+    const pane = entries(snapshot?.panes).find((p) => p.pane_id === ref.paneId);
+    const workspaceId = pane?.workspace_id ?? ref.workspaceId;
+    const tabId = pane?.tab_id ?? ref.tabId;
+    const sessionName = entries(snapshot?.workspaces).find((w) => w.workspace_id === workspaceId)?.label;
+    const tabs = entries(snapshot?.tabs).filter((t) => t.workspace_id === workspaceId);
+    const position = tabs.findIndex((t) => t.tab_id === tabId);
+    // Herdr labels an unnamed tab with its 1-based position in the workspace.
+    const tabName = tabs[position]?.label === String(position + 1) ? undefined : tabs[position]?.label;
+    return {
+      ...(typeof sessionName === "string" && sessionName ? { sessionName } : {}),
+      ...(typeof tabName === "string" && tabName ? { tabName } : {}),
+    };
+  }
+
   /**
    * @param {TransportResult} waitRes
    * @param {string} startSentinel
@@ -3280,8 +3320,10 @@ export function createDriver(deps = {}) {
       return raw;
     },
 
-    async status(session) {
-      return readStatus(decodeRef(session));
+    async status(session, opts) {
+      const ref = decodeRef(session);
+      const seen = await readStatus(ref);
+      return opts?.names && seen ? { ...seen, ...(await paneNames(ref)) } : seen;
     },
 
     async watch(session, onChange, signal) {

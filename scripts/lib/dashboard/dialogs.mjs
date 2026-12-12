@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 
 import { isClean, normalizeGitPath } from "../git.mjs";
+import { SORT_CHOICES } from "./model.mjs";
 import { tableColumns } from "./render-table.mjs";
 import { add } from "./dialogs-add.mjs";
 import {
@@ -312,6 +313,39 @@ const menu = {
     state.dialog = null;
     if (selected(state)?.id !== dialog.target) return deny(state, "The selection changed. Nothing was run.");
     return { type: "key", key: entry.key };
+  },
+};
+
+/** @type {Kind} */
+const sort = {
+  click: "Enter",
+  open(state) {
+    const worktrees = state.tab === "worktrees";
+    const choices = SORT_CHOICES[worktrees ? "worktrees" : "agents"];
+    const pref = worktrees ? "worktreeSort" : "sort";
+    const items = commandLines(choices.map(({ key, mode, label }) => ({
+      hint: key,
+      label: mode === state[pref] ? `${label} (current)` : label,
+    })));
+    const index = choices.findIndex(({ mode }) => mode === state[pref]);
+    return {
+      kind: "sort", title: worktrees ? "Sort worktrees" : "Sort agents", lines: [], items,
+      index: Math.max(0, index), footer: "Enter sort  Esc cancel", choices, pref,
+    };
+  },
+  view() {},
+  on(state, dialog, event) {
+    if (event.type !== "key") return null;
+    if (event.key === "Esc" || event.key === "q") return close(state);
+    if (step(dialog, event, VIM)) return null;
+    const choice = event.key === "Enter"
+      ? dialog.choices[dialog.index]
+      : dialog.choices.find(({ key }) => key === event.key);
+    if (!choice) return null;
+    state.dialog = null;
+    state[dialog.pref] = choice.mode;
+    state.message = `Sort: ${choice.mode}`;
+    return { type: "updateRows" };
   },
 };
 
@@ -672,7 +706,7 @@ const sweep = {
 };
 
 /** @type {Map<string, Kind>} */
-const KINDS = new Map(Object.entries({ help, warnings, columns, palette, menu, kill, close: closeWindow, remove, sweep, add, base, project }));
+const KINDS = new Map(Object.entries({ help, warnings, columns, palette, menu, kill, close: closeWindow, remove, sweep, add, base, project, sort }));
 
 /**
  * Open a dialog of `kind` for the row under the cursor and keep that row as its target.

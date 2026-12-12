@@ -26,11 +26,33 @@ Press `C` or click **Columns** on either tab. Move with the arrow keys or `j` an
 
 Each tab remembers its own selection and order. When space is tight, Lane keeps the first columns you chose and hides columns from the right. The picker keeps at least one column selected.
 
+On **Agents**, the **Agent** column identifies the CLI. Rex can display its sidebar artwork beside the short labels. The labels include `CC` for Claude, `CX` for Codex, `OC` for OpenCode, `GK` for Grok, `MU` for Muse, `⋂` for agy, `π` for pi and `⌥` for omp. If you saved a layout before these columns were added, use `C` to enable them.
+
+| Multiplexer | Session | Tab |
+| --- | --- | --- |
+| Rex | Session name | Tab name |
+| tmux | Session name | Window name |
+| Herdr | Workspace label | Tab label |
+| TUIOS | Session name | Named workspace or custom window name |
+
+On macOS, Lane reads glyphs from the local Rex.app when running in Rex. On other hosts, you can supply `~/.config/lane/rex-icons.json` with `dark` and `light` objects keyed by agent kind. Each value is a base64 PNG of at most 4,000 characters. Lane uses text labels when images are unavailable.
+
+A dash means the name is unavailable. The numbered suffix on a worktree distinguishes multiple agents in the same checkout.
+
 On **Worktrees**, press `f` or click the view name to cycle through **Both**, **Primary only**, and **Linked only**. This setting works alongside project and text filters and survives a restart. It uses Git's primary checkout flag, so a linked worktree on `main` still counts as linked.
 
 ## Find a lane
 
-Use `j` and `k` or the arrow keys to move. Press `/` and type part of a name. Press `Enter` to accept the filter or `Esc` to clear it. Press `s` to change the sort order. On Agents, priority puts waiting agents first, followed by done, working and then stalled or unknown agents. The most recent state change breaks ties. Worktrees supports natural order and age, newest first. Use `T` to cycle through color themes.
+Use `j` and `k` or the arrow keys to move. Press `/` and type part of a name. On Agents you can combine terms such as `codex office build` to match the CLI, session and tab. Press `Enter` to accept the filter or `Esc` to clear it. Use `T` to cycle through color themes.
+
+Press `s` to open **Sort**, then press the shortcut for the order you want. You can also click a choice or move with `j` and `k` and press `Enter`. Press `Esc` to cancel. Lane keeps the selected row and remembers each tab's order.
+
+| Tab | Sort shortcuts |
+| --- | --- |
+| Agents | `p` priority, `o` project, `r` recency, `n` natural, `s` session, `t` tab |
+| Worktrees | `n` natural, `a` age (newest first) |
+
+On Agents, priority puts waiting agents first, followed by done, working and then stalled or unknown agents. The most recent state change breaks ties. Session groups by session and then tab. Tab reverses that grouping. Missing names sort last.
 
 Click a tab to change views. Click a row to select it, double-click to jump, or right-click to see its actions. The mouse wheel moves through the table or scrolls the preview. Click a command in the footer to run it.
 
@@ -40,7 +62,11 @@ Click a tab to change views. Click a row to select it, double-click to jump, or 
 | `Backspace` | Return to the last agent | |
 | `p` | Peek and leave the dashboard open | Choose a project |
 | `F` | Toggle the current session filter | |
-| `f` | Show or hide stale agents | |
+| `f` | Show or hide stale agents | Cycle primary and linked checkouts |
+| `H` | Review recent prompts | |
+| `C` | Choose columns | Choose columns |
+| `s` | Choose sort order | Choose sort order |
+| `W` | Read scan warnings | Read scan warnings |
 | `o`, `O` | Open the pull request or its checks | Open the pull request or its checks |
 | `b` | Choose the base branch | Choose the base branch |
 | `c` | Send the commit prompt | Close the multiplexer window |
@@ -55,6 +81,13 @@ Press `q` to exit the dashboard. In a dialog, `Esc` cancels. In the diff viewer,
 ## Follow an agent
 
 The preview follows the selected pane. Scroll with `Ctrl+u` and `Ctrl+d`. Press `+` or `-` to change the preview size.
+
+Press `H` on **Agents** to review prompts still visible in the selected pane’s scrollback. The newest prompt appears first. Move through the timestamps with `j` and `k` to read the prompt on the right. Press `Esc` to close.
+
+- Press `Enter` to pin the preview at that prompt. Press `Esc` again to resume live output.
+- Press `Shift+Enter` to focus the pane and scroll to the prompt in Rex. Use `J` if your terminal sends the same key for both forms of Enter.
+
+Lane captures up to 8,000 lines when you open history. It recognizes prompts by their terminal markers, so redrawn or collapsed prompts can be missing or repeated. For Claude and Codex, Lane also tries to match the pane’s process to the active conversation on that host. A dash means Lane could not verify the time. Lane does not save prompts in dashboard preferences.
 
 Press `i` to send keystrokes and pasted text to the selected agent. In input mode, `q` goes to the agent. Press `Esc` to leave input mode. If you need to send `Esc` to the agent, set `dashboard.input_exit_key` to a different key such as `Ctrl+q`.
 
@@ -94,7 +127,7 @@ dashboard:
   close_on_jump: false
   input_exit_key: Ctrl+q
   sort_mode: project
-  agent_columns: [number, project, worktree, machine, git, pr, status, time, title]
+  agent_columns: [number, agent, project, worktree, session, tab, machine, git, pr, status, time, title]
   worktree_columns: [number, project, worktree, git, pr, mux, age, agent]
   commit: "Commit staged changes with a descriptive message"
   merge: "!lane merge"

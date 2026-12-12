@@ -105,9 +105,10 @@ const FIXTURE_WORKTREE = agent({
 const FIXTURE_LOG = "7f0a81a\t14 seconds ago\tinit";
 
 const AGENTS = [
-  agent(),
+  agent({ kind: "claude" }),
   agent({
     id: "local:i18n",
+    kind: "codex",
     handle: "日本語-branch",
     path: "/work/lane__worktrees/i18n",
     branch: "日本語-branch",
@@ -120,6 +121,7 @@ const AGENTS = [
   }),
   agent({
     id: "devbox:api",
+    kind: "pi",
     host: "devbox",
     handle: "api",
     path: "/srv/lane__worktrees/api",
@@ -180,7 +182,7 @@ const HELP_ROWS = [
   ["Tab", "Switch view"],
   ["Bksp", "Last agent"],
   ["p", "Peek agent (keep popup)"],
-  ["s", "Cycle sort mode"],
+  ["s", "Choose sort order"],
   ["F", "Toggle session filter"],
   ["f", "Toggle stale filter"],
   ["i", "Enter input mode"],
@@ -304,11 +306,11 @@ describe("dashboard views", () => {
     expect(screen({ rows: AGENTS, index: 1, preview: PREVIEW }, 110, 18)).toMatchInlineSnapshot(`
       "  Agents │ Worktrees   C Columns
       ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-        #  Project Worktree       Machine  Git               PR       Status   Time       Title
-        1  lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the login flow
-      ▌ 2  lane    日本語-branch  local    +8 -2             #42 ● ✓  💬       00:31:40   翻訳を更新する 🎉 done
-        3  lane    api            devbox   -                 #7 ◆ ×   ✅ 💤    02:30:00   Ship the API
-        4  lane    main           local    gone              -        ⏳       -
+        #  Agent Project Worktree       Machine  Git               PR       Status   Time       Title
+        1  CC    lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the login flow
+      ▌ 2  CX    lane    日本語-branch  local    +8 -2             #42 ● ✓  💬       00:31:40   翻訳を更新する 🎉 d…
+        3  π     lane    api            devbox   -                 #7 ◆ ×   ✅ 💤    02:30:00   Ship the API
+        4  ?     lane    main           local    gone              -        ⏳       -
 
       ┌ Preview: 日本語-branch ────────────────────────────────────────────────────────────────────────────────────┐
       │output line 24                                                                                              │
@@ -353,11 +355,11 @@ describe("dashboard views", () => {
     expect(screen({ rows: AGENTS, preview: PREVIEW, config: { layout: "side_by_side" } }, 130, 12)).toMatchInlineSnapshot(`
       "  Agents │ Worktrees   C Columns
       ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-      ┌ Preview: fix-auth ─────────────────────────────────────────────────────────┐  #  Worktree       Status   Time       Title
-      │output line 24                                                              │▌ 1  fix-auth       🤖 ⠋     00:01:15   Fix the log…
-      │output line 25                                                              │  2  日本語-branch  💬       00:31:40   翻訳を更新…
-      │output line 26                                                              │  3  api            ✅ 💤    02:30:00   Ship the API
-      │output line 27                                                              │  4  main           ⏳       -
+      ┌ Preview: fix-auth ─────────────────────────────────────────────────────────┐  #  Agent Worktree       Status   Time       Title
+      │output line 24                                                              │▌ 1  CC    fix-auth       🤖 ⠋     00:01:15   Fix t…
+      │output line 25                                                              │  2  CX    日本語-branch  💬       00:31:40   翻訳…
+      │output line 26                                                              │  3  π     api            ✅ 💤    02:30:00   Ship …
+      │output line 27                                                              │  4  ?     main           ⏳       -
       │output line 28                                                              │
       │output line 29                                                              │
       │output line 30                                                              │
@@ -370,10 +372,10 @@ describe("dashboard views", () => {
     expect(screen({ rows: AGENTS, preview: PREVIEW }, 50, 14)).toMatchInlineSnapshot(`
       "  Agents │ Worktrees   C Columns
       ──────────────────────────────────────────────────
-        #  Worktree       Status   Time       Title
-      ▌ 1  fix-auth       🤖 ⠋     00:01:15   Fix the l…
-        2  日本語-branch  💬       00:31:40   翻訳を更…
-        3  api            ✅ 💤    02:30:00   Ship the …
+        #  Agent Worktree     Status   Time       Title
+      ▌ 1  CC    fix-auth     🤖 ⠋     00:01:15   Fix t…
+        2  CX    日本語-bran… 💬       00:31:40   翻訳…
+        3  π     api          ✅ 💤    02:30:00   Ship …
       ┌ Preview: fix-auth ─────────────────────────────┐
       │output line 26                                  │
       │output line 27                                  │
@@ -450,7 +452,7 @@ describe("dashboard views", () => {
     const rows = Array.from({ length: 30 }, (_, at) => agent({ id: `a${at}`, handle: `lane-${at}`, path: `/w/${at}` }));
     const view = state({ rows, index: 20 });
     const lines = screen(view, 80, 14).split("\n");
-    expect(lines[5]).toStartWith("▌    lane    lane-20");
+    expect(lines[5]).toStartWith("▌    ?     lane    lane-20");
     expect(lines[6]).toStartWith("┌ Preview: lane-20 ─");
     const { hits } = render(view, 80, 14);
     expect(hitAt(hits, 10, 5)).toMatchObject({ action: "row", value: 20 });
@@ -592,11 +594,11 @@ describe("dialogs", () => {
     expect(over(menu)).toMatchInlineSnapshot(`
       "  Agents │ Worktrees   C Columns
       ────────────────────────────────────────────────────────────────────────────────────────────────────
-        #  Project Worktree       Machine  Git               PR       Status   Time       Title
-        1  lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the login f…
-      ▌ 2  lane    日本語-branch  local    +8 -2             #42 ● ✓  💬       00:31:40   翻訳を更新する …
-        3 ╭ Agent actions ─────────╮vbox   -                 #7 ◆ ×   ✅ 💤    02:30:00   Ship the API
-        4 │  Jump to agent   Enter │cal    gone              -        ⏳       -
+        #  Agent Project Worktree       Machine  Git               PR       Status   Time       Title
+        1  CC    lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the l…
+      ▌ 2  CX    lane    日本語-branch  local    +8 -2             #42 ● ✓  💬       00:31:40   翻訳を更…
+        3 ╭ Agent actions ─────────╮    devbox   -                 #7 ◆ ×   ✅ 💤    02:30:00   Ship the …
+        4 │  Jump to agent   Enter │    local    gone              -        ⏳       -
           │> Peek agent          p │
           │  View diff           d │
       ┌ Pr╰────────────────────────╯─────────────────────────────────────────────────────────────────────┐
@@ -624,11 +626,11 @@ describe("dialogs", () => {
     expect(over({ kind: "kill", title: "Kill Agent", lines: ["Kill working agent 'fix-auth'?"], items: [], index: 0, footer: "y kill  n cancel" })).toMatchInlineSnapshot(`
       "  Agents │ Worktrees   C Columns
       ────────────────────────────────────────────────────────────────────────────────────────────────────
-        #  Project Worktree       Machine  Git               PR       Status   Time       Title
-        1  lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the login f…
-      ▌ 2  lane    日本語-branch  local    +8 -2             #42 ● ✓  💬       00:31:40   翻訳を更新する …
-        3  lane    api            devbox   -                 #7 ◆ ×   ✅ 💤    02:30:00   Ship the API
-        4  lane    main           local    gone              -        ⏳       -
+        #  Agent Project Worktree       Machine  Git               PR       Status   Time       Title
+        1  CC    lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the l…
+      ▌ 2  CX    lane    日本語-branch  local    +8 -2             #42 ● ✓  💬       00:31:40   翻訳を更…
+        3  π     lane    api            devbox   -                 #7 ◆ ×   ✅ 💤    02:30:00   Ship the …
+        4  ?     lane    main           local    gone              -        ⏳       -
 
                                        ╭ Kill Agent ────────────────────╮
       ┌ Preview: 日本語-branch ────────│ Kill working agent 'fix-auth'? │────────────────────────────────┐
@@ -659,11 +661,11 @@ describe("dialogs", () => {
     expect(over({ kind: "remove", title: "Remove Worktree", lines, items: [], index: 0, footer: "f force  n cancel  k keep branch" })).toMatchInlineSnapshot(`
       "  Agents │ Worktrees   C Columns
       ────────────────────────────────────────────────────────────────────────────────────────────────────
-        #  Project Worktree       Machine  Git               PR       Status   Time       Title
-        1  lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the login f…
-      ▌ 2  lane    日本語-branch  local    +8 -2             #42 ● ✓  💬       00:31:40   翻訳を更新する …
-        3  lane    api            ╭ Remove Worktree ─────────────────────────╮ 02:30:00   Ship the API
-        4  lane    main           │ Remove fix-auth?                         │ -
+        #  Agent Project Worktree       Machine  Git               PR       Status   Time       Title
+        1  CC    lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the l…
+      ▌ 2  CX    lane    日本語-branch  local    +8 -2             #42 ● ✓  💬       00:31:40   翻訳を更…
+        3  π     lane    api      ╭ Remove Worktree ─────────────────────────╮ 💤    02:30:00   Ship the …
+        4  ?     lane    main     │ Remove fix-auth?                         │       -
                                   │                                          │
                                   │ Has uncommitted changes.                 │
       ┌ Preview: 日本語-branch ───│ Has unmerged commits.                    │───────────────────────────┐
@@ -685,11 +687,11 @@ describe("dialogs", () => {
     expect(over({ kind: "sweep", title: "Sweep", lines: [], items, index: 1, footer: "Space toggle  Enter remove (1)  Esc cancel" })).toMatchInlineSnapshot(`
       "  Agents │ Worktrees   C Columns
       ────────────────────────────────────────────────────────────────────────────────────────────────────
-        #  Project Worktree       Machine  Git               PR       Status   Time       Title
-        1  lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the login f…
-      ▌ 2  lane    日本語-branch  local    +8 -2             #42 ● ✓  💬       00:31:40   翻訳を更新する …
-        3  lane    api            devbox   -                 #7 ◆ ×   ✅ 💤    02:30:00   Ship the API
-        4  lane    main           local    gone              -        ⏳       -
+        #  Agent Project Worktree       Machine  Git               PR       Status   Time       Title
+        1  CC    lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the l…
+      ▌ 2  CX    lane    日本語-branch  local    +8 -2             #42 ● ✓  💬       00:31:40   翻訳を更…
+        3  π     lane    api            devbox   -                 #7 ◆ ×   ✅ 💤    02:30:00   Ship the …
+        4  ?     lane    main           local    gone              -        ⏳       -
                                 ╭ Sweep ───────────────────────────────────────╮
                                 │  [x] old-one (merged)                        │
       ┌ Preview: 日本語-branch ─│> [ ] other (gone, dirty)                     │─────────────────────────┐
@@ -711,11 +713,11 @@ describe("dialogs", () => {
     expect(over({ kind: "base", title: "Set Base Branch", lines: [], items, index: 1, query: "e", footer: "Enter set base  Esc cancel" })).toMatchInlineSnapshot(`
       "  Agents │ Worktrees   C Columns
       ────────────────────────────────────────────────────────────────────────────────────────────────────
-        #  Project Worktree       Machine  Git               PR       Status   Time       Title
-        1  lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the login f…
-      ▌ 2  lane    日本語-branch  local    +8 -2             #42 ● ✓  💬       00:31:40   翻訳を更新する …
-        3  lane    api         ╭ Set Base Branch ───────────────────────────────╮:30:00   Ship the API
-        4  lane    main        │ /e_                                            │
+        #  Agent Project Worktree       Machine  Git               PR       Status   Time       Title
+        1  CC    lane    fix-auth       local    +120 -14 * +3 -1  -        🤖 ⠋     00:01:15   Fix the l…
+      ▌ 2  CX    lane    日本語-branch  local    +8 -2             #42 ● ✓  💬       00:31:40   翻訳を更…
+        3  π     lane    api   ╭ Set Base Branch ───────────────────────────────╮    02:30:00   Ship the …
+        4  ?     lane    main  │ /e_                                            │    -
                                │                                                │
                                │  main (current)                                │
       ┌ Preview: 日本語-branch │> develop                                       │────────────────────────┐
@@ -758,7 +760,7 @@ describe("click regions", () => {
     expect(hitAt(hits, 2, 0)).toEqual({ x: 2, y: 0, w: 6, h: 1, action: "tab", value: "agents" });
     expect(hitAt(hits, 11, 0)).toEqual({ x: 11, y: 0, w: 9, h: 1, action: "tab", value: "worktrees" });
     expect(hitAt(hits, 9, 0)).toBeUndefined();
-    expect(hitAt(hits, 40, 3)).toEqual({ x: 0, y: 3, w: 124, h: 1, action: "row", value: 0 });
+    expect(hitAt(hits, 40, 3)).toEqual({ x: 0, y: 3, w: 124, h: 1, action: "row", value: 0, iconX: 8 });
     expect(hitAt(hits, 0, 6)).toMatchObject({ action: "row", value: 3 });
     expect(hitAt(hits, 0, 2)).toBeUndefined();
     expect(hitAt(hits, 60, 12)).toMatchObject({ action: "preview" });
@@ -954,10 +956,10 @@ describe("wide glyphs", () => {
 
   test("an ellipsis replaces whole glyphs", () => {
     const title = (/** @type {number} */ width) => screen({ rows: [agent({ title: "日本語日本語日本語", git: null })] }, width, 8).split("\n")[3];
-    expect(title(54)).toEndWith("   日本語日本語…");
-    expect(title(53)).toEndWith("   日本語日本…");
-    expect(title(52)).toEndWith("   日本語日本…");
-    expect(title(51)).toEndWith("   日本語日…");
+    expect(title(60)).toEndWith("   日本語日本語…");
+    expect(title(59)).toEndWith("   日本語日本…");
+    expect(title(58)).toEndWith("   日本語日本…");
+    expect(title(57)).toEndWith("   日本語日…");
   });
 
   test("a dialog edge over a wide glyph blanks the half it leaves", () => {
@@ -1031,7 +1033,7 @@ describe("geometry", () => {
 
 const REFERENCE_AGENTS = `  Agents │ Worktrees   C Columns
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-#  Project Worktree  Git   Status   Time       Title
+#  Agent Project Worktree  Git   Status   Time       Title
 
 
 
@@ -1101,7 +1103,7 @@ const REFERENCE_WORKTREES = `  Agents │ Worktrees   f Both   C Columns
 
 const REFERENCE_HELP = `  Agents │ Worktrees   C Columns
 ────────────────────────────────────────╭ Dashboard ───────────────────────────────╮────────────────────────────────────────
-#  Project Worktree  Git   Status   Time│                                          │
+#  Agent Project Worktree  Git   Status │                                          │
                                         │        ?  · Show help                    │
                                         │        q  · Quit                         │
                                         │      j/k  · Navigate up/down             │
@@ -1109,7 +1111,7 @@ const REFERENCE_HELP = `  Agents │ Worktrees   C Columns
                                         │      Tab  · Switch view                  │
                                         │     Bksp  · Last agent                   │
                                         │        p  · Peek agent (keep popup)      │
-                                        │        s  · Cycle sort mode              │
+                                        │        s  · Choose sort order            │
                                         │        F  · Toggle session filter        │
                                         │        f  · Toggle stale filter          │
                                         │        i  · Enter input mode             │
@@ -1136,7 +1138,7 @@ const REFERENCE_HELP = `  Agents │ Worktrees   C Columns
 
 const REFERENCE_PALETTE = `  Agents │ Worktrees   C Columns
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-#  Project Worktree  Git   Status   Time       Title
+#  Agent Project Worktree  Git   Status   Time       Title
 
 
 

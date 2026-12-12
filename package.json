@@ -1,6 +1,6 @@
 {
   "name": "lane",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "Git worktrees and multiplexer sessions for coding agents",
   "license": "MIT",

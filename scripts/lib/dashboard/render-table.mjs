@@ -1,3 +1,4 @@
+import { agentIconSpans } from "./agent-icon.mjs";
 import {
   agentName,
   agentSummarySpans,
@@ -10,7 +11,7 @@ import {
   statusSpans,
   worktreeLabel,
 } from "./render-format.mjs";
-import { PLAIN, clean, spansWidth, truncate, truncateSpans } from "./render-text.mjs";
+import { PLAIN, clean, nameText, spansWidth, truncate, truncateSpans } from "./render-text.mjs";
 
 /**
  * The agents and worktrees tables. Headers, cells and widths all come from one
@@ -44,14 +45,14 @@ const GUTTER = 2;
 const SPACING = 1;
 const AGENT_NAME_MAX = 25;
 
-const DEFAULT_AGENT_COLUMNS = ["number", "project", "worktree", "machine", "git", "pr", "status", "time", "title"];
+const DEFAULT_AGENT_COLUMNS = ["number", "agent", "project", "worktree", "session", "tab", "machine", "git", "pr", "status", "time", "title"];
 const DEFAULT_WORKTREE_COLUMNS = ["number", "project", "worktree", "machine", "git", "pr", "mux", "age", "agent"];
 
 /** Columns give up width in this order when the table is too narrow. */
-const SHRINK_ORDER = ["prompt", "title", "pr_title", "pr_issues", "worktree", "project", "machine", "agent", "git", "pr"];
+const SHRINK_ORDER = ["prompt", "title", "pr_title", "pr_issues", "session", "tab", "worktree", "project", "machine", "agent", "git", "pr"];
 
 /** Columns leave in this order when even their narrowest widths do not fit. The rest always stay. */
-const DROP_ORDER = ["prompt", "pr_issues", "pr_title", "window", "machine", "project", "pr", "age", "mux", "git", "time"];
+const DROP_ORDER = ["prompt", "pr_issues", "pr_title", "window", "tab", "session", "machine", "project", "pr", "age", "mux", "git", "time"];
 
 /** @param {Row[]} rows */
 const anyRemote = (rows) => rows.some(isRemote);
@@ -99,9 +100,32 @@ const SHARED_COLUMNS = {
   pr_issues: { header: "PR Issues", min: 9, max: 40, pad: 1, fill: true, text: true, cell: (row) => plain(row.pr?.issues) },
 };
 
+/**
+ * A column for a name only some multiplexers report. It shows once a row has one.
+ *
+ * @param {string} header
+ * @param {"sessionName" | "tabName"} field
+ * @returns {Column}
+ */
+function nameColumn(header, field) {
+  return {
+    header,
+    min: 7,
+    max: 20,
+    pad: 1,
+    text: true,
+    when: (rows) => rows.some((row) => nameText(row[field])),
+    cell: (row, { palette }) => {
+      const name = nameText(row[field]);
+      return name ? [[name, PLAIN]] : [["-", fg(palette.dimmed)]];
+    },
+  };
+}
+
 /** @type {Record<string, Column>} */
 const AGENT_COLUMNS = {
   ...SHARED_COLUMNS,
+  agent: { header: "Agent", fixed: 5, cell: (row, frame) => agentIconSpans(row.kind, frame) },
   worktree: {
     header: "Worktree",
     min: 8,
@@ -116,6 +140,8 @@ const AGENT_COLUMNS = {
       return spans;
     },
   },
+  session: nameColumn("Session", "sessionName"),
+  tab: nameColumn("Tab", "tabName"),
   pr: { header: "PR", min: 4, max: 20, pad: 1, fetched: "pr", when: anyPr, cell: (row, frame) => prSpans(row, frame) },
   window: {
     header: "Win",
@@ -239,7 +265,7 @@ function columnWidths(columns, tableWidth, room) {
   const filling = columns[last]?.column.fill === true;
   const widths = columns.map(({ column, cells }, at) => {
     if (column.fixed !== undefined) return column.fixed;
-    if (filling && at === last) return columns[at].explicit ? floorOf(columns[at]) : 0;
+    if (filling && at === last) return floorOf(columns[at]);
     const min = column.min ?? 0;
     const max = typeof column.max === "function" ? column.max(tableWidth) : (column.max ?? Infinity);
     const content = cells.reduce((widest, cell) => Math.max(widest, spansWidth(cell)), cells.length > 0 ? 0 : min);
@@ -338,6 +364,8 @@ export function drawTable(frame, area) {
   const lefts = [];
   for (let at = 0, x = area.x + gutter; at < columns.length; x += widths[at] + SPACING, at += 1) lefts.push(x);
 
+  const agent = worktrees ? -1 : columns.findIndex(entry => entry.name === "agent");
+  const iconX = agent >= 0 && widths[agent] >= 5 && lefts[agent] + 5 <= right ? lefts[agent] + 3 : undefined;
   const headerStyle = fg(palette.header, { bold: true });
   columns.forEach(({ column }, at) => {
     const limit = Math.min(right, lefts[at] + widths[at]);
@@ -363,7 +391,7 @@ export function drawTable(frame, area) {
       canvas.restyle(line, { bg: palette.highlightRowBg });
       selectedY = y;
     }
-    frame.hits.push({ ...line, action: "row", value: index });
+    frame.hits.push({ ...line, action: "row", value: index, ...(iconX !== undefined && { iconX }) });
   }
   return { selectedY };
 }
