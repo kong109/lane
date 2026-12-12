@@ -983,13 +983,15 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     requestRender();
   });
   ticker = setInterval(requestRender, t.tick);
-  later(t.typeahead, () => {
+  function acceptInput() {
     accepting = true;
     if (opts.diff) {
       queue.push(openCwdDiff);
       drain();
     }
-  });
+  }
+  if (t.typeahead > 0) later(t.typeahead, acceptInput);
+  else acceptInput();
   requestRender();
   refresh();
   return done;
