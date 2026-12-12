@@ -4,9 +4,9 @@ import { chmod, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { defaultContext, shellArgvFor } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+import { defaultContext, shellArgvFor } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
 import {
   abortMerge,
   branchDelete,
@@ -51,7 +51,7 @@ import {
   worktreeList,
   worktreeMove,
   worktreeRemove,
-} from "../plugins/pstack/skills/lane/scripts/lib/git.mjs";
+} from "../scripts/lib/git.mjs";
 import {
   allLanes,
   assertFree,
@@ -80,7 +80,8 @@ import {
   writeLane,
   writePointer,
   writeSent,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+} from "../scripts/lib/lanes.mjs";
+import { shellQuote } from "../scripts/lib/session.mjs";
 
 const REMOTE_READ_SCRIPT =
   'const fs=require("node:fs");try{process.stdout.write(fs.readFileSync(process.argv[1],"utf8"))}catch(e){if(e&&e.code==="ENOENT")process.exit(44);process.stderr.write(String(e&&e.message||e));process.exit(1)}';
@@ -104,7 +105,7 @@ afterEach(async () => {
 });
 
 /**
- * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} io
+ * @param {import("../scripts/lib/types.mjs").Io} io
  * @param {string | null} dir
  * @param {string[]} args
  */
@@ -126,7 +127,7 @@ async function git(io, dir, args) {
 }
 
 /**
- * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} io
+ * @param {import("../scripts/lib/types.mjs").Io} io
  * @param {string} dir
  * @param {{ branch?: string, commit?: boolean }} [opts]
  */
@@ -146,7 +147,7 @@ async function initRepo(io, dir, opts = {}) {
 }
 
 /**
- * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} io
+ * @param {import("../scripts/lib/types.mjs").Io} io
  * @param {string} dir
  * @param {string} relFile
  * @param {string} content
@@ -162,7 +163,7 @@ async function commitFile(io, dir, relFile, content, message) {
 }
 
 /**
- * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} io
+ * @param {import("../scripts/lib/types.mjs").Io} io
  */
 async function setupBareAndTwoClones(io) {
   const root = await makeTempDir("lane-bare-");
@@ -195,7 +196,7 @@ async function setupBareAndTwoClones(io) {
  * @param {ReturnType<typeof createTestDriver>} driver
  * @param {string | null} host
  * @param {"macos" | "linux" | "windows"} [os]
- * @returns {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io}
+ * @returns {import("../scripts/lib/types.mjs").Io}
  */
 function ioFromTestDriver(driver, host, os = "linux") {
   return {
@@ -219,8 +220,8 @@ function ioFromTestDriver(driver, host, os = "linux") {
 }
 
 /**
- * @param {Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane> & { handle: string, project: string, worktree: string, branch: string }} overrides
- * @returns {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane}
+ * @param {Partial<import("../scripts/lib/types.mjs").Lane> & { handle: string, project: string, worktree: string, branch: string }} overrides
+ * @returns {import("../scripts/lib/types.mjs").Lane}
  */
 function makeLane(overrides) {
   return {
@@ -244,7 +245,7 @@ function makeLane(overrides) {
 
 /**
  * @param {() => Promise<unknown>} fn
- * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").ErrorKind} kind
+ * @param {import("../scripts/lib/types.mjs").ErrorKind} kind
  * @param {string | RegExp} [msg]
  */
 async function expectLaneError(fn, kind, msg) {
@@ -266,7 +267,7 @@ async function expectLaneError(fn, kind, msg) {
 
 /**
  * @param {() => unknown} fn
- * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").ErrorKind} kind
+ * @param {import("../scripts/lib/types.mjs").ErrorKind} kind
  * @param {string | RegExp} [msg]
  */
 function expectLaneErrorSync(fn, kind, msg) {
@@ -2556,9 +2557,9 @@ describe("lanes.mjs", () => {
       [
         "#!/bin/sh",
         'if [ "$1" = "clone" ]; then',
-        `  "${process.execPath}" -e 'process.stderr.write("x".repeat(120 * 1024) + "\\n")'`,
+        `  ${shellQuote(process.execPath)} -e 'process.stderr.write("x".repeat(120 * 1024) + "\\n")'`,
         "fi",
-        `exec "${realGit}" "$@"`,
+        `exec ${shellQuote(realGit)} "$@"`,
       ].join("\n"),
       { mode: 0o755 },
     );
@@ -2611,12 +2612,12 @@ describe("lanes.mjs", () => {
         [
           "#!/bin/sh",
           'if [ "$1" = "clone" ]; then',
-          `  printf '%s\\n' "$2" >> "${logFile}"`,
+          `  printf '%s\\n' "$2" >> ${shellQuote(logFile)}`,
           opts.failClone
             ? '  printf "remote: simulated clone failure\\n" >&2; exit 128'
-            : `  shift 2; exec "${realGit}" clone "${bare}" "$@"`,
+            : `  shift 2; exec ${shellQuote(realGit)} clone ${shellQuote(bare)} "$@"`,
           "fi",
-          `exec "${realGit}" "$@"`,
+          `exec ${shellQuote(realGit)} "$@"`,
         ].join("\n"),
         { mode: 0o755 },
       );

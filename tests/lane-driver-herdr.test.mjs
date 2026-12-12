@@ -6,7 +6,7 @@ import { chmod, link, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { assertDriver, conformance } from "../plugins/pstack/skills/lane/scripts/lib/drivers/contract.mjs";
+import { assertDriver, conformance } from "../scripts/lib/drivers/contract.mjs";
 import {
   advanceStatusRecord,
   createDriver,
@@ -20,9 +20,9 @@ import {
   resolveHerdrSpawnEnv,
   translateKey,
   wrapForNonPosixShell,
-} from "../plugins/pstack/skills/lane/scripts/lib/drivers/herdr.mjs";
-import { loadDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/index.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+} from "../scripts/lib/drivers/herdr.mjs";
+import { loadDriver } from "../scripts/lib/drivers/index.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
 
 /**
  * @param {string} startSentinel
@@ -2155,7 +2155,7 @@ describe("Herdr driver remote exec & remote put via reusable helper pane", () =>
   test.skipIf(process.platform === "win32")("closes its owned helper on startup signals and explicit process exit", async () => {
     const dir = await mkdtemp(join(tmpdir(), "herdr-cleanup-"));
     const cli = join(dir, "herdr-stub");
-    const moduleUrl = new URL("../plugins/pstack/skills/lane/scripts/lib/drivers/herdr.mjs", import.meta.url).href;
+    const moduleUrl = new URL("../scripts/lib/drivers/herdr.mjs", import.meta.url).href;
     try {
       await writeFile(cli, [
         "#!/usr/bin/env node",
@@ -4541,7 +4541,7 @@ describe("Herdr driver real-Herdr conformance on controller", () => {
 
   test("defaultSleep keeps Node alive across awaited waitForPaneShell polls without exiting 13", () => {
     const herdrModuleUrl = new URL(
-      "../plugins/pstack/skills/lane/scripts/lib/drivers/herdr.mjs",
+      "../scripts/lib/drivers/herdr.mjs",
       import.meta.url,
     ).href;
     const probeScript = [

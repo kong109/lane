@@ -4,20 +4,23 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { resolveCommandTarget } from "../plugins/pstack/skills/lane/scripts/lib/commands/rebase.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { gitDir } from "../plugins/pstack/skills/lane/scripts/lib/git.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { resolveCommandTarget } from "../scripts/lib/commands/rebase.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { gitDir } from "../scripts/lib/git.mjs";
 import {
   projectOf,
   worktreePath,
   writeLane,
   writePointer,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+} from "../scripts/lib/lanes.mjs";
 
 const GIT_ENV = {
   ...process.env,
+  GIT_CONFIG_COUNT: "1",
+  GIT_CONFIG_KEY_0: "core.autocrlf",
+  GIT_CONFIG_VALUE_0: "false",
   GIT_TERMINAL_PROMPT: "0",
   GIT_AUTHOR_NAME: "Lane Test",
   GIT_AUTHOR_EMAIL: "lane-test@example.com",

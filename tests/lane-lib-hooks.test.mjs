@@ -16,9 +16,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { defaultContext, shellArgvFor } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { EXIT, LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+import { defaultContext, shellArgvFor } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { EXIT, LaneError } from "../scripts/lib/errors.mjs";
 import {
   FILE_OPERATION_KIND,
   resolveFileOperations,
@@ -26,8 +26,9 @@ import {
   symlinkClaudeLocalMd,
   syncFiles,
   TRANSFER_LIMIT,
-} from "../plugins/pstack/skills/lane/scripts/lib/files.mjs";
-import { runHooks } from "../plugins/pstack/skills/lane/scripts/lib/hooks.mjs";
+} from "../scripts/lib/files.mjs";
+import { runHooks } from "../scripts/lib/hooks.mjs";
+import { shellQuote } from "../scripts/lib/session.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -70,7 +71,7 @@ function makeSpyHostIo(os = "linux") {
   /** @type {Array<{ localPath: string, hostPath: string }>} */
   const putCalls = [];
 
-  /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+  /** @type {import("../scripts/lib/types.mjs").Io} */
   const io = {
     os,
     async exec(argv, opts = {}) {
@@ -152,9 +153,9 @@ describe("runHooks", () => {
     const err = await expectLaneError(() =>
       runHooks(io, {
         hooks: [
-          `printf 'step-1\\n' >> '${logPath}'`,
-          `printf 'step-2\\n' >> '${logPath}'; echo "boom details" >&2; exit 42`,
-          `printf 'step-3\\n' >> '${logPath}'`,
+          `printf 'step-1\\n' >> ${shellQuote(logPath)}`,
+          `printf 'step-2\\n' >> ${shellQuote(logPath)}; echo "boom details" >&2; exit 42`,
+          `printf 'step-3\\n' >> ${shellQuote(logPath)}`,
         ],
         vars: {
           kind: "post_create",
@@ -219,7 +220,7 @@ describe("runHooks", () => {
 
     const postOut = join(base, "post.json");
     await runHooks(io, {
-      hooks: [`${dumpScript} '${postOut}'`],
+      hooks: [`${dumpScript} ${shellQuote(postOut)}`],
       vars: {
         kind: "post_create",
         handle: "alpha",
@@ -240,7 +241,7 @@ describe("runHooks", () => {
 
     const mergeOut = join(base, "merge.json");
     await runHooks(io, {
-      hooks: [`${dumpScript} '${mergeOut}'`],
+      hooks: [`${dumpScript} ${shellQuote(mergeOut)}`],
       vars: {
         kind: "pre_merge",
         handle: "beta",
@@ -263,7 +264,7 @@ describe("runHooks", () => {
 
     const removeOut = join(base, "remove.json");
     await runHooks(io, {
-      hooks: [`${dumpScript} '${removeOut}'`],
+      hooks: [`${dumpScript} ${shellQuote(removeOut)}`],
       vars: {
         kind: "pre_remove",
         handle: "gamma",
@@ -320,7 +321,7 @@ describe("runHooks", () => {
     const trickyHandle = `foo; touch '${markerPath}'; echo "a 'b' $HOME $(uname)"`;
 
     await runHooks(io, {
-      hooks: [`printf '%s' "$LANE_HANDLE" > '${outPath}'`],
+      hooks: [`printf '%s' "$LANE_HANDLE" > ${shellQuote(outPath)}`],
       vars: {
         kind: "pre_remove",
         handle: trickyHandle,
@@ -342,7 +343,7 @@ describe("runHooks", () => {
     const { io, execCalls } = makeSpyHostIo("linux");
 
     await runHooks(io, {
-      hooks: [`arr=(one two); [[ \${arr[1]} == two ]] && printf '%s' "\${arr[1]}" > '${outPath}'`],
+      hooks: [`arr=(one two); [[ \${arr[1]} == two ]] && printf '%s' "\${arr[1]}" > ${shellQuote(outPath)}`],
       vars: {
         kind: "pre_remove",
         handle: "bash-check",
@@ -362,7 +363,7 @@ describe("runHooks", () => {
   test("uses io.shellArgv(text) by default when io.os is windows", async () => {
     /** @type {string[][]} */
     const recorded = [];
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+    /** @type {import("../scripts/lib/types.mjs").Io} */
     const winIo = {
       os: "windows",
       async exec(argv) {
@@ -411,7 +412,7 @@ describe("runHooks", () => {
       shell: [
         "/bin/sh",
         "-c",
-        `printf '%s\\n%s\\n' "$0" "$1" > '${outPath}'`,
+        `printf '%s\\n%s\\n' "$0" "$1" > ${shellQuote(outPath)}`,
         "--configured-arg",
       ],
       remote: false,
@@ -423,7 +424,7 @@ describe("runHooks", () => {
   test("drops absolute hook_shell on remote hosts (POSIX and Windows) and keeps relative shell", async () => {
     /** @type {string[][]} */
     const posixRecorded = [];
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+    /** @type {import("../scripts/lib/types.mjs").Io} */
     const posixIo = {
       os: "linux",
       async exec(argv) {
@@ -441,7 +442,7 @@ describe("runHooks", () => {
 
     /** @type {string[][]} */
     const winRecorded = [];
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+    /** @type {import("../scripts/lib/types.mjs").Io} */
     const winIo = {
       os: "windows",
       async exec(argv) {

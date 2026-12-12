@@ -13,9 +13,9 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
 
 const GIT_ENV = {
   ...process.env,

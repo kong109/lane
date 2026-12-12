@@ -4,15 +4,15 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
 import {
   listPrs,
   parsePrRef,
   prByNumber,
   prForBranch,
   prHeadRef,
-} from "../plugins/pstack/skills/lane/scripts/lib/github.mjs";
+} from "../scripts/lib/github.mjs";
 
 const EXPECTED_JSON_FIELDS =
   "number,state,headRefName,headRefOid,mergeCommit,isCrossRepository,baseRefName,isDraft,headRepositoryOwner,title,author";

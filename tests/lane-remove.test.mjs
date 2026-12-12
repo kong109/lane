@@ -12,16 +12,16 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
 import {
   listPointers,
   projectOf,
   writeLane,
   writePointer,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
-import { buildDeferredTeardownArgv } from "../plugins/pstack/skills/lane/scripts/lib/teardown.mjs";
+} from "../scripts/lib/lanes.mjs";
+import { buildDeferredTeardownArgv } from "../scripts/lib/teardown.mjs";
 
 const GIT_ENV = {
   ...process.env,

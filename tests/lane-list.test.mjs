@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
+import { main } from "../scripts/lib/cli.mjs";
 import {
   filterLocalRows,
   formatAgentStatus,
@@ -12,11 +12,11 @@ import {
   formatRemotePlace,
   renderTable,
   visibleWidth,
-} from "../plugins/pstack/skills/lane/scripts/lib/commands/list.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
-import { writeLane, writePointer } from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+} from "../scripts/lib/commands/list.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
+import { writeLane, writePointer } from "../scripts/lib/lanes.mjs";
 
 const FIXED_NOW = new Date("2026-06-01T12:00:00.000Z");
 
@@ -107,7 +107,7 @@ async function addWorktree(repoDir, dirName, branch, opts = {}) {
  */
 function makePrFixture(spec) {
   const stateMap = { open: "OPEN", merged: "MERGED", closed: "CLOSED" };
-  /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Pr} */
+  /** @type {import("../scripts/lib/types.mjs").Pr} */
   const pr = {
     number: spec.number,
     state: spec.state,
@@ -145,11 +145,11 @@ function makePrFixture(spec) {
  *   driver?: ReturnType<typeof createTestDriver>,
  *   isTTY?: boolean,
  *   now?: () => Date,
- *   configOverrides?: Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Config>,
- *   configByCwd?: Record<string, Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Config>>,
+ *   configOverrides?: Partial<import("../scripts/lib/types.mjs").Config>,
+ *   configByCwd?: Record<string, Partial<import("../scripts/lib/types.mjs").Config>>,
  *   ghHandler?: (argv: string[], opts?: { cwd?: string }) => Promise<{ code: number, stdout: string, stderr: string }>,
- *   execWrapper?: (baseExec: import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io["exec"]) => import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io["exec"],
- *   remoteIos?: Record<string, import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io | (() => Promise<never>)>,
+ *   execWrapper?: (baseExec: import("../scripts/lib/types.mjs").Io["exec"]) => import("../scripts/lib/types.mjs").Io["exec"],
+ *   remoteIos?: Record<string, import("../scripts/lib/types.mjs").Io | (() => Promise<never>)>,
  * }} opts
  */
 function createTestContext(opts) {
@@ -239,8 +239,8 @@ function createTestContext(opts) {
 }
 
 /**
- * @param {Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane> & { handle: string, project: string, worktree: string, branch: string }} overrides
- * @returns {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane}
+ * @param {Partial<import("../scripts/lib/types.mjs").Lane> & { handle: string, project: string, worktree: string, branch: string }} overrides
+ * @returns {import("../scripts/lib/types.mjs").Lane}
  */
 function makeLane(overrides) {
   return {

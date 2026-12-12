@@ -503,21 +503,7 @@ export function parseArgs(command, argv) {
  * @returns {string}
  */
 function readVersion() {
-  const pluginJsonUrl = new URL("../../../../.claude-plugin/plugin.json", import.meta.url);
-  try {
-    const parsed = JSON.parse(readFileSync(pluginJsonUrl, "utf8"));
-    if (typeof parsed?.version === "string" && parsed.version.trim().length > 0) {
-      return parsed.version.trim();
-    }
-  } catch {}
-
-  const versionFileUrl = new URL("../../../../../../VERSION", import.meta.url);
-  try {
-    const text = readFileSync(versionFileUrl, "utf8").trim();
-    if (text.length > 0) return text;
-  } catch {}
-
-  return "0.0.0-dev";
+  return JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
 }
 
 /**
@@ -551,6 +537,7 @@ function formatTopHelp(commands) {
     ...formatRows([
       ["-h, --help", "Show help"],
       ["-V, --version", "Show version"],
+      ["--api-path", "Print the path to the JavaScript API"],
     ]),
   );
 
@@ -786,6 +773,11 @@ export async function main(argv, context, opts = {}) {
       const version = readVersion();
       const lanePath = fileURLToPath(new URL("../lane.mjs", import.meta.url));
       context.stdout.write(`lane ${version} (${lanePath})\n`);
+      return 0;
+    }
+
+    if (argv[0] === "--api-path") {
+      context.stdout.write(`${fileURLToPath(new URL("../api.mjs", import.meta.url))}\n`);
       return 0;
     }
 

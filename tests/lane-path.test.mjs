@@ -3,19 +3,19 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { normalizeGitPath, worktreeAdd } from "../plugins/pstack/skills/lane/scripts/lib/git.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { normalizeGitPath, worktreeAdd } from "../scripts/lib/git.mjs";
 import {
   listPointers,
   projectOf,
   writeLane,
   writePointer,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+} from "../scripts/lib/lanes.mjs";
 
-/** @typedef {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane} Lane */
-/** @typedef {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Context} Context */
+/** @typedef {import("../scripts/lib/types.mjs").Lane} Lane */
+/** @typedef {import("../scripts/lib/types.mjs").Context} Context */
 
 /** @type {string[]} */
 const tempDirs = [];

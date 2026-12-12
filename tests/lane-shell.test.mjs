@@ -3,11 +3,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { worktreeAdd } from "../plugins/pstack/skills/lane/scripts/lib/git.mjs";
-import { listPointers, writeLane, writePointer } from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { worktreeAdd } from "../scripts/lib/git.mjs";
+import { listPointers, writeLane, writePointer } from "../scripts/lib/lanes.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -28,7 +28,7 @@ afterEach(async () => {
 });
 
 /**
- * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} io
+ * @param {import("../scripts/lib/types.mjs").Io} io
  * @param {string} dir
  * @param {string[]} args
  */
@@ -49,7 +49,7 @@ async function git(io, dir, args) {
 }
 
 /**
- * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} io
+ * @param {import("../scripts/lib/types.mjs").Io} io
  * @param {string} repoDir
  * @param {string} [originUrl]
  */
@@ -63,8 +63,8 @@ async function initRepo(io, repoDir, originUrl = "https://github.com/example/app
 }
 
 /**
- * @param {Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane>} overrides
- * @returns {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane}
+ * @param {Partial<import("../scripts/lib/types.mjs").Lane>} overrides
+ * @returns {import("../scripts/lib/types.mjs").Lane}
  */
 function makeLane(overrides) {
   return {

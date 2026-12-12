@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadCommands, main, parseArgs } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
+import { fileURLToPath } from "node:url";
+import { loadCommands, main, parseArgs } from "../scripts/lib/cli.mjs";
 
 const remote = { long: "remote", short: "r", value: "REMOTE", optionalValue: "space", summary: "Select a remote" };
 const verbose = { long: "verbose", short: "v", summary: "Show details" };
@@ -87,4 +89,46 @@ test("add help shows the optional space-separated remote", async () => {
     expect(await main(["add", "--help"], { stdout }, { commandsDir })).toBe(0);
     expect(output).toContain("--remote [<REMOTE>]");
   });
+});
+
+test("--api-path prints the absolute path to the versioned JavaScript API", () => {
+  const cli = fileURLToPath(new URL("../scripts/lane.mjs", import.meta.url));
+  const api = fileURLToPath(new URL("../scripts/api.mjs", import.meta.url));
+  const result = spawnSync("node", [cli, "--api-path"], { encoding: "utf8" });
+  expect(result.status).toBe(0);
+  expect(result.stderr).toBe("");
+  expect(result.stdout).toBe(`${api}\n`);
+
+  const imported = spawnSync("node", ["--input-type=module", "-e", `
+    import { pathToFileURL } from "node:url";
+    const api = await import(pathToFileURL(process.argv[1]));
+    const exports = Object.fromEntries(Object.keys(api).map(name => [name, typeof api[name]]));
+    process.stdout.write(JSON.stringify({ exports, version: api.apiVersion }));
+  `, result.stdout.trimEnd()], { encoding: "utf8" });
+  expect(imported.status).toBe(0);
+  expect(imported.stderr).toBe("");
+  expect(JSON.parse(imported.stdout)).toEqual({
+    version: 1,
+    exports: {
+      apiVersion: "number",
+      classifyPaneCommand: "function",
+      decodeRef: "function",
+      defaultContext: "function",
+      detectMux: "function",
+      findLane: "function",
+      findTarget: "function",
+      loadDriver: "function",
+      main: "function",
+      resolveAgent: "function",
+      resolvePaneConfiguration: "function",
+      selectDriver: "function",
+    },
+  });
+});
+
+test("the README command list matches lane --help", () => {
+  const generator = fileURLToPath(new URL("../tools/update-readme-commands.mjs", import.meta.url));
+  const result = spawnSync("node", [generator, "--check"], { encoding: "utf8" });
+  expect(result.stderr).toBe("");
+  expect(result.status).toBe(0);
 });

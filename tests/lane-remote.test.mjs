@@ -8,11 +8,11 @@ import { join } from "node:path";
 
 setDefaultTimeout(30_000);
 
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { planGc } from "../plugins/pstack/skills/lane/scripts/lib/commands/remote.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { normalizeGitPath } from "../plugins/pstack/skills/lane/scripts/lib/git.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { planGc } from "../scripts/lib/commands/remote.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { normalizeGitPath } from "../scripts/lib/git.mjs";
 import {
   findLane,
   forgetPointer,
@@ -21,7 +21,8 @@ import {
   readLane,
   writeLane,
   writePointer,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+} from "../scripts/lib/lanes.mjs";
+import { shellQuote } from "../scripts/lib/session.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -125,7 +126,7 @@ async function writeUserConfig(home, yaml) {
  *   home: string,
  *   env?: Record<string, string>,
  *   drivers?: Record<string, ReturnType<typeof createTestDriver>>,
- *   overrides?: Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Context>,
+ *   overrides?: Partial<import("../scripts/lib/types.mjs").Context>,
  * }} opts
  */
 function makeContext(opts) {
@@ -134,6 +135,7 @@ function makeContext(opts) {
   const drivers = opts.drivers ?? { rex: defaultDriver };
   const env = {
     PATH: process.env.PATH ?? "",
+    HOME: opts.home,
     REX_BLOCK: "block-1",
     ...(opts.env ?? {}),
   };
@@ -557,6 +559,11 @@ describe("lane remote login", () => {
 });
 
 describe("lane remote pull", () => {
+  async function writePostCreateMarker(repo, marker) {
+    const hook = `echo ran > ${shellQuote(marker)}`;
+    await writeFile(join(repo, ".lane.yaml"), `post_create:\n  - ${JSON.stringify(hook)}\n`, "utf8");
+  }
+
   async function createRemoteLane(ctx, hostRepo, hostWorktree, handle, branch, extra = {}) {
     git(hostRepo, ["worktree", "add", "-b", branch, hostWorktree, "main"]);
     await writeFile(join(hostWorktree, `${handle}.txt`), `work from ${handle}\n`, "utf8");
@@ -596,7 +603,7 @@ describe("lane remote pull", () => {
     const home = join(root, "home");
     const { localRepo, hostProjects, hostRepo } = await setupGitTopology(root);
     const localWorktreeDir = join(root, "local-wt");
-    const hookMarker = join(root, "hook-ran.txt");
+    const hookMarker = join(root, "hook ran.txt");
 
     await writeUserConfig(
       home,
@@ -609,11 +616,7 @@ describe("lane remote pull", () => {
         "    rex: box.rex",
       ].join("\n"),
     );
-    await writeFile(
-      join(localRepo, ".lane.yaml"),
-      `post_create:\n  - "echo ran > ${hookMarker}"\n`,
-      "utf8",
-    );
+    await writePostCreateMarker(localRepo, hookMarker);
 
     const rexDriver = createTestDriver({ id: "rex", available: true, epoch: "local-epoch-42" });
     const { ctx, streams } = makeContext({ cwd: localRepo, home, drivers: { rex: rexDriver } });
@@ -632,6 +635,9 @@ describe("lane remote pull", () => {
     expect(existsSync(expectedLocalWt)).toBe(true);
     expect(existsSync(hookMarker)).toBe(true);
     expect(existsSync(remoteWt)).toBe(false);
+    const trust = JSON.parse(await readFile(join(home, ".claude.json"), "utf8"));
+    const repoRoot = git(localRepo, ["rev-parse", "--show-toplevel"]);
+    expect(trust.projects[repoRoot]?.hasTrustDialogAccepted).toBe(true);
 
     const localLane = await readLane(ctx.local, expectedLocalWt);
     expect(localLane).not.toBeNull();
@@ -654,7 +660,7 @@ describe("lane remote pull", () => {
     const home = join(root, "home");
     const { localRepo, hostProjects, hostRepo } = await setupGitTopology(root);
     const localWorktreeDir = join(root, "local-wt");
-    const hookMarker = join(root, "hook-should-not-run.txt");
+    const hookMarker = join(root, "hook should not run.txt");
 
     await writeUserConfig(
       home,
@@ -667,11 +673,7 @@ describe("lane remote pull", () => {
         "    rex: box.rex",
       ].join("\n"),
     );
-    await writeFile(
-      join(localRepo, ".lane.yaml"),
-      `post_create:\n  - "echo ran > ${hookMarker}"\n`,
-      "utf8",
-    );
+    await writePostCreateMarker(localRepo, hookMarker);
 
     const rexDriver = createTestDriver({ id: "rex", available: true });
     rexDriver.open = async () => {
@@ -1734,7 +1736,7 @@ describe("remote gc 9-row safety matrix (planGc + apply)", () => {
     const wt = join(root, "remote-wt", handle);
 
     /**
-     * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} io
+     * @param {import("../scripts/lib/types.mjs").Io} io
      * @param {string} branch
      */
     const recordOrphan = async (io, branch) => {
@@ -1768,7 +1770,7 @@ describe("remote gc 9-row safety matrix (planGc + apply)", () => {
    *   handle: string,
    *   withOrigin?: boolean,
    *   wrapStatusFail?: boolean,
-   *   setup: (f: Awaited<ReturnType<typeof initGcFixture>>, io: import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io) => Promise<{ branch: string }>,
+   *   setup: (f: Awaited<ReturnType<typeof initGcFixture>>, io: import("../scripts/lib/types.mjs").Io) => Promise<{ branch: string }>,
    *   noForce: { action: "remove" | "keep", worktreeExists: boolean, refExists: boolean },
    *   withForce: { action: "remove" | "keep", worktreeExists: boolean, refExists: boolean },
    * }>} */

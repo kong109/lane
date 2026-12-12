@@ -1,6 +1,6 @@
 # 0003. The lane tool ships inside the pstack plugin
 
-Status: accepted, 2026-12-07
+Previously accepted on December 7, 2026. [Decision 0004](0004-lane-ships-as-a-tagged-release.md) supersedes this record.
 
 ## Context
 

@@ -15,18 +15,16 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
 import {
   listPointers,
   projectOf,
   readLane,
   writeLane,
   writePointer,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
-import { cases as openParityCases } from "../tools/lane-parity/cases/open.mjs";
-import { validateCase } from "../tools/lane-parity/policy.mjs";
+} from "../scripts/lib/lanes.mjs";
 
 const FIXED_NOW = new Date("2026-05-01T12:00:00.000Z");
 
@@ -690,7 +688,7 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
       );
       await chmod(editorScript, 0o755);
 
-      const h = await createHarness(tmp, { env: { EDITOR: editorScript } });
+      const h = await createHarness(tmp, { env: { EDITOR: JSON.stringify(editorScript) } });
       await seedLane(h, repo, wtInline, { handle: "wt-inline", branch: "wt-inline", mode: "window" });
       await seedLane(h, repo, wtFile, { handle: "wt-file", branch: "wt-file", mode: "window" });
       await seedLane(h, repo, wtOnly, { handle: "wt-only", branch: "wt-only", mode: "window" });
@@ -776,7 +774,7 @@ describe("lane open --continue, briefs, --run-hooks, --force-files, --config, --
     await withTempDir(async (tmp) => {
       const repo = await initRepo(join(tmp, "repo"));
       const wt = await addWorktree(repo, join(tmp, "repo__worktrees", "timeout-wt"), "timeout-wt");
-      const { LaneError } = await import("../plugins/pstack/skills/lane/scripts/lib/errors.mjs");
+      const { LaneError } = await import("../scripts/lib/errors.mjs");
       const baseDriver = createTestDriver({ id: "rex", now: () => FIXED_NOW });
       const timeoutDriver = {
         ...baseDriver,
@@ -1504,15 +1502,5 @@ describe("lane open multi-worktree batch and remote lane behavior", () => {
       const updated = await readLane(res.ctx.local, wt);
       expect(updated.epoch).toBe("tmux-started-1");
     });
-  });
-});
-
-describe("tools/lane-parity/cases/open.mjs static policy validation", () => {
-  test("every open parity case passes validateCase", () => {
-    expect(openParityCases.length).toBeGreaterThanOrEqual(6);
-    for (const parityCase of openParityCases) {
-      const verdict = validateCase(parityCase);
-      expect(verdict.mode).toBe("both");
-    }
   });
 });

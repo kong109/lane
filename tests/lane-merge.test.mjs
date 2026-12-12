@@ -5,25 +5,29 @@ import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
 import {
   projectOf,
   readLane,
   worktreePath,
   writeLane,
   writePointer,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+} from "../scripts/lib/lanes.mjs";
+import { shellQuote } from "../scripts/lib/session.mjs";
 
 const LANE_BIN = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  "../plugins/pstack/skills/lane/scripts/lane.mjs",
+  "../scripts/lane.mjs",
 );
 
 const GIT_ENV = {
   ...process.env,
   GIT_TERMINAL_PROMPT: "0",
+  GIT_CONFIG_COUNT: "1",
+  GIT_CONFIG_KEY_0: "core.autocrlf",
+  GIT_CONFIG_VALUE_0: "false",
   GIT_AUTHOR_NAME: "Lane Test",
   GIT_AUTHOR_EMAIL: "lane-test@example.com",
   GIT_COMMITTER_NAME: "Lane Test",
@@ -62,7 +66,7 @@ async function makeEditorScript(dir, message = "automated commit message") {
   const scriptPath = join(dir, "fake-editor.sh");
   await writeFile(scriptPath, `#!/bin/sh\nprintf '%s\\n' ${JSON.stringify(message)} > "$1"\n`, "utf8");
   await chmod(scriptPath, 0o755);
-  return scriptPath;
+  return shellQuote(scriptPath);
 }
 
 async function initRepo(repoDir, files = {}) {
@@ -90,7 +94,7 @@ async function commitFile(repoDir, relPath, content, message) {
   git(repoDir, ["commit", "-m", message]);
 }
 
-async function createCtx({ cwd, rootDir, env = {}, driver = createTestDriver(), ioFor = undefined }) {
+async function createCtx({ cwd, rootDir, env = {}, driver = createTestDriver({ env: GIT_ENV }), ioFor = undefined }) {
   const configDir = join(rootDir, ".xdg-config", "lane");
   const stateDir = join(rootDir, ".xdg-state", "lane");
   await mkdir(configDir, { recursive: true });

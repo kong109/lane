@@ -9,9 +9,9 @@ import {
   hostFor,
   loadConfig,
   resolvePlacement,
-} from "../plugins/pstack/skills/lane/scripts/lib/config.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+} from "../scripts/lib/config.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -1396,7 +1396,7 @@ describe("12. Boundary behavior (mock Io, defaultsRoot, audit W8 deferral)", () 
       "/virtual/repo/pkg/.lane.yaml": "main_branch: main\nworktree_dir: ../wt/{project}\n",
     };
 
-    /** @type {import('../plugins/pstack/skills/lane/scripts/lib/types.mjs').Io} */
+    /** @type {import('../scripts/lib/types.mjs').Io} */
     const mockLocal = {
       os: "linux",
       async exec(argv) {
