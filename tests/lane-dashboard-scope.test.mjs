@@ -368,11 +368,11 @@ test.skipIf(!hasTmux)("reads a real tmux server, and closing a found agent close
     context.env.TMUX_PANE = shell;
     tmux = ps = "real";
 
-    // A pane's program takes a moment to start.
+    // tmux can report the command before its child changes to the requested directory.
     let snapshot;
     for (let attempt = 0; attempt < 50; attempt++) {
       snapshot = await load();
-      if (snapshot.agents.length === 3) break;
+      if (snapshot.agents.length === 3 && snapshot.agents.every(row => row.cwd === app || row.cwd === root)) break;
       await new Promise(resolve => setTimeout(resolve, 100));
     }
 
