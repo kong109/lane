@@ -250,7 +250,7 @@ describe("prompts on screen", () => {
     const history = await loadPromptHistory(context, row("pi"));
 
     expect(history.entries.map(entry => entry.text)).toEqual(["two", "one"]);
-    expect(calls.exec).toEqual([]);
+    expect(calls.exec.some(args => args[0] === "node")).toBe(false);
   });
 });
 
@@ -381,7 +381,7 @@ describe("Claude timestamps", () => {
     expect(hosts).toEqual([["buildbox", "rex"]]);
     expect(calls.exec[0].join(" ")).toContain("-S box block call -s session-1 -b block-1 process");
     expect(asked[0].slice(0, 2)).toEqual(["node", "-e"]);
-    expect(JSON.parse(Buffer.from(asked[0].at(-1), "base64").toString())).toEqual({ kind: "claude", pid });
+    expect(JSON.parse(Buffer.from(asked[0].at(-1), "base64").toString())).toEqual({ kind: "claude", pid, pane: ["rex", "block-1"] });
   });
 });
 

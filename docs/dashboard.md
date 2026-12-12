@@ -88,7 +88,24 @@ Press `H` on **Agents** to open the selected agent’s prompt history over the t
 - For a prompt with a pane location, press `Enter` to pin the preview there. Press `Esc` again to resume live output.
 - Press `Shift+Enter` to focus the pane and scroll to the prompt in Rex. Use `J` if your terminal sends the same key for both forms of Enter.
 
-Lane reads up to 8,000 lines from the pane when you open history. Full-screen programs can expose only their current screen. For Claude and Codex, Lane also checks the active conversation on the agent’s host and includes recent recorded prompts when it can match the process to a session. Other CLIs rely on visible `❯` or `›` prompts, so their history can be empty. A dash means the time is unknown. Lane does not install hooks or save prompt text in dashboard preferences.
+Lane reads up to 8,000 lines from the pane when you open history. Full-screen programs can expose only their current screen. For Claude and Codex, Lane also checks the active conversation on the agent’s host and includes recent recorded prompts when it can match the process to a session. Lane also checks for prompts saved by the optional local hook when native history is unavailable. Without a matching record, the dashboard can still recognize visible `❯` or `›` prompts. A dash means the time is unknown.
+
+### Optional prompt recording
+
+Run these commands on the machine where the agent runs. Omit the agent names to select every supported CLI on your path.
+
+```sh
+lane prompt-hooks install --dry-run
+lane prompt-hooks install claude codex agy
+lane prompt-hooks status
+lane prompt-hooks remove claude codex agy
+```
+
+The installer can enable these hooks with `--prompt-hooks` or PowerShell’s `-PromptHooks`. Later installs refresh previously enabled hooks. Start a fresh agent session after installing. For Codex, check the Lane command in `/hooks` and trust it before relying on recorded prompts. The status command checks the files. It cannot tell whether an agent has loaded or approved them.
+
+Hooks save **plaintext prompts** and timestamps under `~/.local/state/lane/prompt-hooks` on the agent host. This includes sensitive text you paste into a prompt. Recording requires a multiplexer pane ID. Each pane and agent kind keeps up to 500 prompts or 2 MiB, with at most 20,000 characters per prompt. Lane ignores records older than seven days and prunes them on later submissions. Removing a hook stops recording and hides those records. Delete the state directory to erase all saved hook histories on that host.
+
+The dashboard matches prompts against current scrollback when you open history. Resizing, clearing or losing scrollback can leave an entry readable only as **Log only**.
 
 Press `i` to send keystrokes and pasted text to the selected agent. In input mode, `q` goes to the agent. Press `Esc` to leave input mode. If you need to send `Esc` to the agent, set `dashboard.input_exit_key` to a different key such as `Ctrl+q`.
 
@@ -138,6 +155,8 @@ Choose `stacked` for the table above the preview. The preview takes 60 percent o
 
 ## Rex floating layer
 
-To use the optional [Rex action](../scripts/rex/lane-dashboard.lua), copy it to `~/.config/rex/lane-dashboard.lua` and add `require("lane-dashboard")` to `~/.config/rex/init.lua`. The action binds `Shift+Cmd+D`. Check for an existing binding before enabling it.
+Press **Shift+Cmd+K** or choose **Lane: Open Dashboard** from the Rex palette. The [Rex action](../scripts/rex/lane-dashboard.lua) opens a focused floating pane in the current tab and directory. Pressing the shortcut again focuses the existing dashboard in that tab. Press `q` to close it.
+
+Lane installs the action automatically when it finds Rex or an existing Rex configuration. Run `rex config check` and `rex config reload` on the server after installing. To change the shortcut, edit the `rex.bind` line in Rex’s `init.lua`. Upgrades preserve your binding and leave a locally edited `lane-dashboard.lua` alone. Set `LANE_BIN` in the Rex server environment to use a different launcher.
 
 Rex.app needs Remote Control enabled in Rex Settings to switch tabs or sessions. The dashboard itself runs in a normal terminal without the layer.

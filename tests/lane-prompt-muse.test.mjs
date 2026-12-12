@@ -2,15 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, normalize } from "node:path";
 
 import { MUSE_PANE_ENV_VARS, museChanges, musePaths } from "../scripts/lib/prompt-hooks/muse.mjs";
 
 const HOME = "/synthetic/home";
-const SETTINGS = "/synthetic/home/.config/muse/settings.json";
-const HOOKS = "/synthetic/home/.config/muse/lane-prompt-hooks.json";
+const SETTINGS = normalize("/synthetic/home/.config/muse/settings.json");
+const HOOKS = normalize("/synthetic/home/.config/muse/lane-prompt-hooks.json");
 const COMMAND = "'/synthetic/bin/lane' prompt-hook 'muse'";
-const OTHER_HOOKS = "/synthetic/it/managed-hooks.json";
+const OTHER_HOOKS = normalize("/synthetic/it/managed-hooks.json");
 const USER_HANDLER = { type: "command", command: "/synthetic/bin/user-audit" };
 
 /** A synthetic host: the files Muse would read, in memory. */
@@ -96,8 +96,8 @@ describe("install with no managed hooks file in use", () => {
   test("honors an absolute XDG_CONFIG_HOME", async () => {
     const muse = host({}, { XDG_CONFIG_HOME: "/synthetic/xdg" });
     await muse.install();
-    expect(muse.paths()).toEqual(["/synthetic/xdg/muse/lane-prompt-hooks.json", "/synthetic/xdg/muse/settings.json"]);
-    expect(muse.doc("/synthetic/xdg/muse/settings.json").managed_hooks_path).toBe("/synthetic/xdg/muse/lane-prompt-hooks.json");
+    expect(muse.paths()).toEqual([normalize("/synthetic/xdg/muse/lane-prompt-hooks.json"), normalize("/synthetic/xdg/muse/settings.json")]);
+    expect(muse.doc(normalize("/synthetic/xdg/muse/settings.json")).managed_hooks_path).toBe(normalize("/synthetic/xdg/muse/lane-prompt-hooks.json"));
   });
 });
 
