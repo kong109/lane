@@ -10,7 +10,7 @@ import {
   removeRow,
   runService,
 } from "./actions-lifecycle.mjs";
-import { paneOnlyRef } from "./data-tmux.mjs";
+import { paneOnlyRef, sameAgent } from "./data-tmux.mjs";
 import { blockOnlyRef, isRexRef, showRexPane } from "./actions-rex.mjs";
 
 /**
@@ -215,6 +215,18 @@ async function jump(context, mux, row, peek) {
 }
 
 /**
+ * @param {Context} context
+ * @param {LaneDriver} driver
+ * @param {string} session
+ * @param {Row} row
+ */
+async function currentAgent(context, driver, session, row) {
+  const seen = await driver.status(session);
+  if (seen && driver.id === "tmux" && !(await sameAgent(context, session, row.kind, seen))) return null;
+  return seen;
+}
+
+/**
  * Forward one key or paste to the row's pane as the user typed it.
  *
  * @param {Context} context
@@ -228,7 +240,7 @@ async function forward(context, mux, row, event) {
   if (!input) return undefined;
   const driver = await driverOf(context, mux, row);
   const session = typeof row.session === "string" ? row.session : "";
-  if (!driver || !session || !(await driver.status(session))) {
+  if (!driver || !session || !(await currentAgent(context, driver, session, row))) {
     throw new Error(`No agent is running in '${labelOf(row)}'`);
   }
   if ("keys" in input) {
@@ -258,11 +270,12 @@ async function sendPrompt(context, mux, row, text) {
     const checked = await recheck(context, mux, row);
     if (checked.lane?.session === session) {
       const name = await exactName(context, row, checked);
+      if (driver.id === "tmux") assertSendable(await currentAgent(context, driver, session, row), label, false, new Date());
       await runService(context, checked.cwd, ["send", "--", name, text], "");
       return `Sent to '${label}'`;
     }
   }
-  assertSendable(await driver.status(session), label, false, new Date());
+  assertSendable(await currentAgent(context, driver, session, row), label, false, new Date());
   const multiline = /[\r\n]/.test(text);
   await driver.send(session, text, { submit: true, paste: multiline });
   return `Sent to '${label}'`;

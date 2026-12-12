@@ -1386,10 +1386,12 @@ describe("tmux driver: send, keys, capture, status, watch, alive, rename, focus,
     expect(await driver.capture(ref, { lines: 0 })).toBe("");
   });
 
-  test("a pane launched as /bin/sh goes back to a shell even when tmux reports bash or dash", async () => {
-    for (const shell of ["bash", "dash"]) {
+  test("recognizes an interactive shell after the agent exits, including aliases and login shells", async () => {
+    for (const [shell, start] of [
+      ["bash", "/bin/sh"], ["dash", "/bin/sh"], ["bash", "bash --norc -i"], ["bash", "bash -l"], ["zsh", "/bin/zsh -f"],
+    ]) {
       const fake = makeFakeRunner(() => ({
-        code: 0, stdout: `${E}\t%5\t0\t99999999\t${shell}\t/bin/sh\t1700000000\t\n`,
+        code: 0, stdout: `${E}\t%5\t0\t99999999\t${shell}\t${start}\t1700000000\t\n`,
       }));
       const driver = createDriver({ run: fake.run });
       expect(await driver.status(`tmux:pane:%5:%5:${E}`)).toBeNull();

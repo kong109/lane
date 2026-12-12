@@ -9,6 +9,7 @@ import { refreshWith } from "../scripts/lib/dashboard/data.mjs";
 import {
   covers, findAgents, listPanes, paneOnlyRef, panesOf, tmuxCall, tmuxTarget,
 } from "../scripts/lib/dashboard/data-tmux.mjs";
+import { act } from "../scripts/lib/dashboard/actions.mjs";
 import { createDriver } from "../scripts/lib/drivers/tmux.mjs";
 import { encodeRef as tuiosRef } from "../scripts/lib/drivers/tuios.mjs";
 import { writeLane } from "../scripts/lib/lanes.mjs";
@@ -194,6 +195,26 @@ test("keeps panes that run an agent and skips shells, plain programs, dead panes
   expect(named.map(agent => agent.paneId)).toEqual(["%1"]);
   expect(ran).toEqual([]);
   expect((await findAgents(context, listing, new Set(), new Date(NOW))).map(agent => agent.paneId)).toEqual(["%1", "%7"]);
+});
+
+test("input checks the exact foreground agent even in panes launched through wrappers", async () => {
+  const session = `tmux:pane:%4:%4:${EPOCH}`;
+  tmux = pane(4, "$0", "@1", "bash");
+  const sent = [];
+  context.driverFor = async () => ({
+    id: "tmux", alive: async () => true, status: async () => ({ app: "bash", state: "unknown" }),
+    send: async (ref, text) => sent.push([ref, text]), keys: async (ref, keys) => sent.push([ref, keys]),
+  });
+  const row = { session, mux: "tmux", kind: "codex", handle: "topic" };
+  const enter = () => act(context, "tmux", "input", row, { event: { type: "key", key: "Enter" } });
+  ps = "41 41 41 pts/4 bash /opt/bin/codex";
+  await enter();
+  for (const foreground of ["bash --norc", "bash -l", "vim", "claude"]) {
+    ps = `41 41 42 pts/4 bash /opt/bin/codex\n42 42 42 pts/4 ${foreground}\n43 43 43 pts/5 codex`;
+    await expect(enter()).rejects.toThrow("No agent");
+    await expect(act(context, "tmux", "send", row, { text: "hello" })).rejects.toThrow("No agent");
+  }
+  expect(sent).toEqual([[session, ["Enter"]]]);
 });
 
 test("tells which panes a lane's reference covers and narrows a reference to its pane", async () => {

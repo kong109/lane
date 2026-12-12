@@ -311,7 +311,10 @@ function extractInteractiveShellBase(startCmd) {
   }
 
   const remaining = tokens.slice(idx);
-  if (remaining.length !== 1) return null;
+  if (!remaining.length) return null;
+  // A login shell or an interactive shell with startup files disabled still has a prompt.
+  // A script path or a command following -c is a program in its own right.
+  if (remaining.slice(1).some(arg => !arg.startsWith("-") || /^-[^-]*c/.test(arg))) return null;
   const base = shellBasename(remaining[0]);
   return KNOWN_SHELLS.has(base) ? base : null;
 }

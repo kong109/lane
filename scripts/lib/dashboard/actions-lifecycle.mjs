@@ -13,6 +13,7 @@ import { findTarget, readLane } from "../lanes.mjs";
  *   lane?: Lane | null,
  *   git?: { head?: string | null } | null,
  *   mux?: string | null,
+ *   kind?: string | null,
  *   session?: string | null,
  *   cwd?: string | null,
  * }} Row

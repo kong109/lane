@@ -184,6 +184,27 @@ async function foregroundAgents(context) {
 }
 
 /**
+ * If tmux reports a shell or interpreter in place of an agent we recognized,
+ * check that pane's foreground group again before sending any input.
+ * @param {Context} context
+ * @param {string} session
+ * @param {string | null | undefined} kind
+ * @param {AgentObservation} seen
+ */
+export async function sameAgent(context, session, kind, seen) {
+  const expected = knownKind([kind]);
+  if (!expected || knownKind([seen.app]) === expected) return true;
+  const target = tmuxTarget(session);
+  if (!target) return false;
+  const listing = await listPanes(tmuxCall(context));
+  if (listing.epoch !== target.epoch) return false;
+  const pane = listing.panes.find(p => p.paneId === target.paneId);
+  if (!pane || pane.dead) return false;
+  const running = await foregroundAgents(context);
+  return running.get(pane.tty) === expected;
+}
+
+/**
  * Find the agents running in the panes of `listing`, leaving out the panes in `skip`.
  *
  * @param {Context} context
