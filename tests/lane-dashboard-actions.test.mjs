@@ -456,6 +456,26 @@ describe("jump and peek in Rex", () => {
     expect(other.calls.at(-1).args).toEqual(["block", "focus", "-s", "session:work", "block:agent"]);
   });
 
+  test("the floating layer never hides its keyboard on peek or a timed-out jump", async () => {
+    const env = { REX_BLOCK: "block:me", LANE_REX_ORIGIN_BLOCK: "block:origin" };
+    const row = rowOf({ mux: "rex", session: agentRef() });
+    const timeout = { code: 1, stderr: "timed out waiting for client" };
+    const rex = fakeRex(localAnswers({ perform: timeout }));
+    const { ctx, focused } = rexContext(rex.exec, env);
+    await expect(act(ctx, "rex", "peek", row)).rejects.toThrow("Enter to jump");
+    expect(rex.calls.every((call) => call.args[2] === "target.resolve")).toBe(true);
+    await expect(act(ctx, "rex", "jump", row)).rejects.toThrow("did not answer");
+    expect(focused).toEqual([]);
+    expect(rex.calls.some((call) => call.args[1] === "focus")).toBe(false);
+
+    const same = fakeRex(localAnswers({ agent: resolved("session:home", "window:dash"), perform: timeout }));
+    const here = rexContext(same.exec, env);
+    await act(here.ctx, "rex", "peek", row);
+    expect(same.calls.every((call) => call.args[2] === "target.resolve")).toBe(true);
+    await act(here.ctx, "rex", "jump", row);
+    expect(same.calls.at(-1).args).toEqual(["block", "focus", "-s", "session:home", "block:agent"]);
+  });
+
   test("a pane on another server goes through the app connected to that server", async () => {
     const remoteApp = { client_id: "client:remote-app", info: { kind: "app", label: "desk" }, connection_state: "connected" };
     const otherApp = { client_id: "client:other-app", info: { kind: "app", label: "laptop" }, connection_state: "connected" };

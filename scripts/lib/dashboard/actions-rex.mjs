@@ -300,9 +300,15 @@ export async function showRexPane(context, driver, session, opts = {}) {
   const run = rexRunner(context);
   const target = await locate(run, ref);
 
-  if (opts.peek && ref.host === null && target.windowId) {
+  const layer = Boolean(context.env.LANE_REX_ORIGIN_BLOCK);
+  let sameTab = false;
+  if ((layer || opts.peek) && ref.host === null && target.windowId) {
     const me = await caller(run, context.env).catch(() => null);
-    if (me && me.windowId === target.windowId) return;
+    sameTab = me?.windowId === target.windowId;
+    if (opts.peek && sameTab) return;
+  }
+  if (opts.peek && layer) {
+    throw new Error("Peek only works in this tab. Press Enter to jump instead.");
   }
 
   /** @type {{ id: string, label: string | null } | null} */
@@ -337,8 +343,11 @@ export async function showRexPane(context, driver, session, opts = {}) {
       outcome = "noApp";
     }
   }
-  if (outcome === "refused") throw new Error(REFUSED_MESSAGE);
-  if (outcome === "shown") {
+  if (outcome === "refused" && !(layer && sameTab)) throw new Error(REFUSED_MESSAGE);
+  if (layer && !sameTab && localApp && outcome === "noApp") {
+    throw new Error("Rex.app did not answer. Retry the jump from this tab.");
+  }
+  if (outcome === "shown" || (layer && sameTab)) {
     await focusTarget(run, null, target);
     return;
   }
