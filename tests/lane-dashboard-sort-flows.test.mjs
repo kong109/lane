@@ -227,7 +227,7 @@ describe("sort picker", () => {
 describe("Session and Tab columns", () => {
   test("follow Worktree by default, with a dash for a missing name", async () => {
     const app = await start();
-    expect(app.headers().slice(0, 5)).toEqual(["#", "Project", "Worktree", "Session", "Tab"]);
+    expect(app.headers().slice(0, 6)).toEqual(["#", "Agent", "Project", "Worktree", "Session", "Tab"]);
     const drawn = app.line(app.find("delta").y);
     expect(drawn.slice(app.line(HEADER_Y).indexOf("Session"))).toMatch(/^- +- /);
   });
@@ -281,7 +281,7 @@ describe("Session and Tab columns", () => {
   });
 
   test("a narrow terminal drops them before the other default columns", async () => {
-    const app = await start({ columns: 60 });
+    const app = await start({ columns: 66 });
     expect(app.headers()).toContain("Project");
     expect(app.headers()).not.toContain("Session");
     expect(app.headers()).not.toContain("Tab");
