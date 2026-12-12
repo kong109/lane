@@ -265,7 +265,7 @@ function columnWidths(columns, tableWidth, room) {
   const filling = columns[last]?.column.fill === true;
   const widths = columns.map(({ column, cells }, at) => {
     if (column.fixed !== undefined) return column.fixed;
-    if (filling && at === last) return columns[at].explicit ? floorOf(columns[at]) : 0;
+    if (filling && at === last) return floorOf(columns[at]);
     const min = column.min ?? 0;
     const max = typeof column.max === "function" ? column.max(tableWidth) : (column.max ?? Infinity);
     const content = cells.reduce((widest, cell) => Math.max(widest, spansWidth(cell)), cells.length > 0 ? 0 : min);

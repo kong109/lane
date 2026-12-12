@@ -52,3 +52,13 @@ test("the actual layout places images beside labels and drops them under dialogs
   state.worktreeColumns = ["agent"];
   expect(show()).toHaveLength(0);
 });
+
+test("a full project name yields space to Session, Tab and Title at 80 columns", () => {
+  const state = {
+    tab: "agents", index: 0,
+    rows: [{ ...rows[0], project: "tableprobe", branch: "main", sessionName: "Alpha", tabName: "Zebra", title: "Ready" }],
+  };
+  const { lines } = render(state, 80, 24);
+  for (const label of ["Agent", "Session", "Tab", "Title"]) expect(lines[2]).toContain(label);
+  for (const value of ["CX", "Alpha", "Zebra", "Ready"]) expect(lines[3]).toContain(value);
+});

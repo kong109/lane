@@ -1,4 +1,5 @@
 import { stripVTControlCharacters } from "node:util";
+import { resolveProfileKind } from "../agents.mjs";
 import { REMOTE_MUXES } from "../commands/remote.mjs";
 import { classifyWorktree, DEFAULT_MIN_AGE_SECS } from "../commands/worktrees.mjs";
 import { observeDashboard } from "../dashboard-observe.mjs";
@@ -291,6 +292,7 @@ function holderIndex(rows, cwd) {
  * @typedef {{
  *   now: Date,
  *   rex: Rex,
+ *   agents: Config["agents"],
  *   current: (mux: string, session: string) => boolean,
  *   order: (mux: string, session: string) => number | undefined,
  * }} Sight `order` places a session among the windows of its multiplexer
@@ -360,7 +362,12 @@ function agentRow(owner, { id, lane, mux, session, seen, open, launch, order, ki
  */
 function buildRows(host, facts, found, blocks, sight, namesOf) {
   /** @type {(lane: Lane | null, seen: AgentObservation | null | undefined) => string | null} */
-  const kindOf = (lane, seen) => sight.rex.knownKind([seen?.app, lane?.agent]) ?? lane?.agent ?? seen?.app ?? null;
+  const kindOf = (lane, seen) => {
+    const name = lane?.agent;
+    const entry = name && Object.hasOwn(sight.agents, name) ? sight.agents[name] : null;
+    return sight.rex.knownKind([seen?.app]) ?? resolveProfileKind(entry?.command ?? name ?? "", entry?.type)
+      ?? sight.rex.knownKind([name]) ?? name ?? seen?.app ?? null;
+  };
   const orders = new Map(blocks.map(block => [block.blockId, block.order]));
   /** @type {Row[]} */
   const agents = [];
@@ -559,7 +566,7 @@ export async function refreshWith(context, mux, onSnapshot, baseByProject, { enr
   ]);
   /** @type {Sight} */
   const sight = {
-    now: context.now(), rex, current: await currentScope(context, rex, tmux),
+    now: context.now(), rex, agents: plan.config.agents ?? {}, current: await currentScope(context, rex, tmux),
     order(kind, session) {
       if (kind !== "tmux" || !tmux) return undefined;
       const panes = tmux.module.panesOf(tmux.listing, session);

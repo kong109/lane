@@ -144,6 +144,20 @@ function load(mux, onSnapshot = null, services = { enrich: null }) {
   return refreshWith(context, mux, onSnapshot, {}, services);
 }
 
+test("uses a configured profile for a wrapper, but prefers the live CLI on each pane", async () => {
+  const app = await repo("app");
+  const primary = ref("s", "w1", "p1");
+  const extra = ref("s", "w2", "p2");
+  await lane(tree(app, "wrapper"), { session: primary, extraWindows: [extra], agent: "custom" });
+  const config = await context.config();
+  context.config = async () => ({ ...config, agents: { custom: { command: "launcher", type: "codex" } } });
+  seenBy.set(primary, { ...seen("working", "Primary"), app: "node" });
+  seenBy.set(extra, seen("working", "Another agent"));
+  context.cwd = app;
+  const { agents } = await load();
+  expect(agents.map(row => row.kind)).toEqual(["codex", "claude"]);
+});
+
 test("lists every worktree and one agent row for each window of a lane", async () => {
   const app = await repo("app");
   const one = tree(app, "one");

@@ -125,7 +125,7 @@ async function customize(app, label) {
 }
 
 const WORKTREES = ["Mux", "#", "Worktree", "Git", "PR", "Age", "Agent"];
-const AGENTS = ["Status", "#", "Worktree", "Session", "Tab", "Machine", "Git", "PR", "Time", "Title"];
+const AGENTS = ["Status", "#", "Agent", "Worktree", "Session", "Tab", "Machine", "Git", "PR", "Time", "Title"];
 
 describe("column picker by mouse", () => {
   test("each tab keeps its own columns and order through a restart, until reset", async () => {
