@@ -606,7 +606,7 @@ const BINDINGS = [
     run: rowEffect("close"),
   },
   { key: "b", label: "Change base branch", blocked: needsRow, run: rowEffect("base") },
-  { key: "g", label: "Guide agent", tab: "agents", blocked: needsSession, run: rowEffect("guide") },
+  { key: "g", label: "Open remote host guide", tab: "agents", blocked: needsSession, run: rowEffect("guide") },
   { key: "X", label: "Kill selected agent", tab: "agents", blocked: needsSession, run: rowEffect("kill") },
   SWEEP,
   {

@@ -60,11 +60,16 @@ function drawDashboard(frame, screen) {
   drawTabs(frame, header);
   const { table, preview } = contentAreas(state, content);
   const { selectedY } = drawTable(frame, table);
-  let pageSize = Math.max(0, table.h - 1);
-  if (preview) pageSize = state.tab === "worktrees" ? drawWorktreePreview(frame, preview) : drawPreview(frame, preview);
+  const pageSize = Math.max(0, table.h - 1);
+  if (preview) {
+    if (state.tab === "worktrees") drawWorktreePreview(frame, preview);
+    else drawPreview(frame, preview);
+  }
 
   if (footer.h > 0) {
-    if (state.mode === "input") drawInputPrompt(frame, footer);
+    if (state.mode === "input" && state.inputId && state.rows[state.index]?.id !== state.inputId) {
+      drawStatus(frame, footer, `Input paused · ${state.config?.input_exit_key ?? "Esc"} exit · Agent unavailable`);
+    } else if (state.mode === "input") drawInputPrompt(frame, footer);
     else if (state.mode === "filter") drawFilterPrompt(frame, footer);
     else if (clean(state.message) !== "") drawStatus(frame, footer, state.message);
     else drawHints(frame, footer, dashboardHints(frame));

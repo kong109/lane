@@ -423,7 +423,14 @@ describe("dashboard views", () => {
     expect(body(0)).toEqual([26, 27, 28, 29, 30].map((at) => `│output line ${at}`.padEnd(59) + "│"));
     expect(body(5)[0]).toStartWith("│output line 21");
     expect(body(999)[0]).toStartWith("│output line 1 ");
-    expect(render(state({ rows: AGENTS, preview: PREVIEW }), 60, 14).pageSize).toBe(5);
+    expect(render(state({ rows: AGENTS, preview: PREVIEW }), 60, 14).pageSize).toBe(3);
+  });
+
+  test("input never labels a replacement agent as the live target", () => {
+    const text = screen({ rows: AGENTS, mode: "input", inputId: "missing", preview: "other agent output" }, 80, 14);
+    expect(text).toContain("INPUT PAUSED");
+    expect(text).toContain("Esc exit");
+    expect(text).not.toContain("other agent output");
   });
 
   test("preview placeholders", () => {

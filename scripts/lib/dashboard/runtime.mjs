@@ -338,7 +338,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
       const { lines, hits, pageSize } = modules.render.render(state, width, height);
       frame = { hits, pageSize };
       state.pageSize = pageSize;
-      state.previewRows = hits.find(hit => hit.action === "preview")?.h;
+      state.previewRows = Math.max(1, (hits.find(hit => hit.action === "preview")?.h ?? 2) - 2);
       screen.paint(lines, height);
     } catch (err) {
       finish(1, err);

@@ -98,15 +98,17 @@ function drawPanel(frame, area, title, lines) {
  */
 export function drawPreview(frame, area) {
   const { state, canvas, palette } = frame;
-  const row = selectedRow(frame);
+  const selected = selectedRow(frame);
   const input = state.mode === "input";
+  const paused = input && state.inputId && selected?.id !== state.inputId;
+  const row = paused ? null : selected;
   const inner = Math.max(0, area.h - 2);
   if (area.w < 2 || area.h < 2) return inner;
 
   let name = row ? agentName(row) : "";
   if (row && isRemote(row) && !input) name = `${name} · ${clean(row.host)}`;
   let title = row ? ` Preview: ${name} ` : " Preview ";
-  if (input) title = ` INPUT: ${name} `;
+  if (input) title = paused ? " INPUT PAUSED " : ` INPUT: ${name} `;
   const accent = input ? palette.success : palette.border;
 
   /** @type {Span[] | undefined} */
