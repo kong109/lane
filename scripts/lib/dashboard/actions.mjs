@@ -463,7 +463,7 @@ export async function capture(context, row) {
   /** @type {string} */
   let raw;
   try {
-    raw = await driver.capture(session, { lines: CAPTURE_LINES });
+    raw = await driver.capture(session, { lines: CAPTURE_LINES, styled: true });
   } catch {
     return "";
   }

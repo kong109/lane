@@ -610,6 +610,20 @@ describe("Rex driver fake-transport unit tests (all 19 methods, local & remote)"
       for (const call of calls) expectPrefix(call.args);
     });
 
+    test(`${label}: styled capture falls back to text only for an unsupported format`, async () => {
+      const ref = encodeRef({ v: 1, kind: "pane", host, sessionId: "session:s", windowId: "window:w", blockId: "block:b" });
+      let error = "unknown flag: --format";
+      const { transport, calls } = createFakeTransport(args => args.includes("--format=vt")
+        ? { code: 1, stderr: error }
+        : { stdout: "first\nlast\n" });
+      const driver = createDriver({ transport, env: {} });
+      expect(await driver.capture(ref, { lines: 1, styled: true })).toBe("last");
+      expect(calls).toHaveLength(2);
+      error = "block target not found";
+      await expect(driver.capture(ref, { styled: true })).rejects.toThrow(LaneError);
+      expect(calls).toHaveLength(3);
+    });
+
     test(`${label}: send (type & paste), keys, capture (full & lines), rename, focus, alive, close`, async () => {
       const ref = encodeRef({
         v: 1,

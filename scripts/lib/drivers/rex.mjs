@@ -2986,15 +2986,11 @@ export function createDriver(deps = {}) {
       if (!ref.blockId) {
         throw new LaneError("notFound", "cannot capture a reference without a block ID");
       }
-      const res = await runRex(ref.host, [
-        "capture",
-        "-s",
-        ref.sessionId,
-        "-b",
-        ref.blockId,
-        "--trim",
-        "--unwrap",
-      ]);
+      const args = ["capture", "-s", ref.sessionId, "-b", ref.blockId, "--trim", "--unwrap"];
+      let res = await runRex(ref.host, opts.styled ? [...args, "--format=vt"] : args);
+      if (opts.styled && res.code !== 0 && /(?:unknown|unsupported|invalid|unrecognized).*--format/i.test(res.stderr)) {
+        res = await runRex(ref.host, args);
+      }
       if (res.code !== 0) failRex(res, "rex capture");
       const raw = res.stdout;
       if (typeof opts?.lines === "number" && opts.lines >= 0) {

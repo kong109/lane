@@ -255,7 +255,7 @@
  * @property {(host: string | null, opts: OpenOpts) => Promise<string>} open
  * @property {(session: string, text: string, opts: { submit: boolean, paste: boolean }) => Promise<void>} send
  * @property {(session: string, keys: string[]) => Promise<void>} keys
- * @property {(session: string, opts: { lines?: number }) => Promise<string>} capture
+ * @property {(session: string, opts: { lines?: number, styled?: boolean }) => Promise<string>} capture
  * @property {(session: string) => Promise<AgentObservation | null>} status
  * @property {(sessions: string[]) => Promise<Map<string, AgentObservation | null>>} [statusMany]
  * @property {(session: string, onChange: (seen: AgentObservation | null) => void, signal: AbortSignal) => Promise<void>} watch
