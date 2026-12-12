@@ -31,6 +31,8 @@ beforeEach(async () => {
       status: async session => seenBy.get(session) ?? null,
     }),
   });
+  delete context.env.TMUX;
+  delete context.env.TMUX_PANE;
   delete context.env.REX_BLOCK;
   delete context.env.REX_BIN_DIR;
   delete context.env.HERDR_WORKSPACE_ID;

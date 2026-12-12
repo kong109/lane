@@ -548,6 +548,17 @@ describe("jump and peek in Rex", () => {
 });
 
 describe("kill", () => {
+  test("narrows a tmux session to its agent pane before closing it", async () => {
+    const closed = [];
+    const driver = {
+      id: "tmux", alive: async () => true, isCurrent: async () => false,
+      close: async (session) => closed.push(session),
+    };
+    await act({ driverFor: async () => driver }, "tmux", "kill",
+      rowOf({ mux: "tmux", session: "tmux:session:$1:%4:123-456" }));
+    expect(closed).toEqual(["tmux:pane:%4:%4:123-456"]);
+  });
+
   test("closes the agent's pane and refuses the dashboard's own", async () => {
     const driver = createTestDriver({ id: "tmux" });
     const ref = await openWindow(driver, "agent", "/tmp");

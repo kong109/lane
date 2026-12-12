@@ -9,6 +9,7 @@ import {
   removeRow,
   runService,
 } from "./actions-lifecycle.mjs";
+import { paneOnlyRef } from "./data-tmux.mjs";
 import { blockOnlyRef, isRexRef, showRexPane } from "./actions-rex.mjs";
 
 /**
@@ -274,8 +275,9 @@ async function sendPrompt(context, mux, row, text) {
  */
 async function kill(context, mux, row) {
   const { driver, session } = await livePane(await driverOf(context, mux, row), row);
-  const target = driver.id === "rex" ? blockOnlyRef(session) : { session, narrowed: false };
-  if (await driver.isCurrent(target.session).catch(() => false)) {
+  const target = driver.id === "rex" ? blockOnlyRef(session)
+    : driver.id === "tmux" ? paneOnlyRef(session) : { session };
+  if (await driver.isCurrent(target.session)) {
     throw new Error("Cannot kill the pane this dashboard runs in");
   }
   await driver.close(target.session);

@@ -62,6 +62,7 @@ import { PLAIN, clean } from "./render-text.mjs";
  * @property {string | null} [project]
  * @property {string} [filter]
  * @property {"normal" | "input" | "filter"} [mode]
+ * @property {string | null} [inputId]
  * @property {Row[]} rows
  * @property {number} index
  * @property {number} [previewScroll] lines scrolled up from the tail
