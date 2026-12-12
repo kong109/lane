@@ -8,6 +8,7 @@ import { decodeRef, encodeRef, rexArgs } from "../drivers/rex.mjs";
  * @typedef {(host: string | null, args: string[], timeoutMs?: number) => Promise<ExecResult>} RexRun
  * @typedef {{ sessionId: string, windowId: string | null, blockId: string | null }} RexTarget
  * @typedef {{ client_id?: unknown, info?: { kind?: unknown, label?: unknown } | null, connection_state?: unknown, session_ids?: unknown }} ClientEntry
+ * @typedef {{ host: string | null, app: string, sessionId: string, blockId: string }} ShownPane
  */
 
 /** How long the app that shows the dashboard gets to answer a jump. */
@@ -228,8 +229,29 @@ async function appShowingCaller(run, env) {
 }
 
 /**
- * Ask `app` to show a session, at a tab when one is given. The request goes
- * through `client.perform` because that call reports a refusal by code.
+ * Have `app` carry out one of its actions. The request goes through
+ * `client.perform` because that call reports a refusal by code.
+ *
+ * @param {RexRun} run
+ * @param {string | null} host
+ * @param {string} app
+ * @param {{ action: string, args?: Record<string, unknown> }} request
+ * @param {number} timeoutMs
+ * @returns {Promise<"done" | "refused">}
+ */
+async function perform(run, host, app, request, timeoutMs) {
+  const res = await run(
+    host,
+    ["api", "call", "client.perform", JSON.stringify({ client_id: app, ...request, timeout_ms: timeoutMs })],
+    timeoutMs + EXEC_GRACE_MS,
+  );
+  if (res.code === 0) return "done";
+  if (`${res.stderr ?? ""}\n${res.stdout ?? ""}`.includes("code=refused")) return "refused";
+  throw new Error(detail(res));
+}
+
+/**
+ * Ask `app` to show a session, at a tab when one is given.
  *
  * @param {RexRun} run
  * @param {string | null} host
@@ -239,23 +261,12 @@ async function appShowingCaller(run, env) {
  * @returns {Promise<"shown" | "refused">}
  */
 async function askAppToShow(run, host, app, target, timeoutMs) {
-  const request = {
-    client_id: app,
-    action: "session.select",
-    args: {
-      session_id: target.sessionId,
-      ...(target.windowId ? { window_id: target.windowId } : {}),
-    },
-    timeout_ms: timeoutMs,
+  const args = {
+    session_id: target.sessionId,
+    ...(target.windowId ? { window_id: target.windowId } : {}),
   };
-  const res = await run(
-    host,
-    ["api", "call", "client.perform", JSON.stringify(request)],
-    timeoutMs + EXEC_GRACE_MS,
-  );
-  if (res.code === 0) return "shown";
-  if (`${res.stderr ?? ""}\n${res.stdout ?? ""}`.includes("code=refused")) return "refused";
-  throw new Error(detail(res));
+  const outcome = await perform(run, host, app, { action: "session.select", args }, timeoutMs);
+  return outcome === "done" ? "shown" : "refused";
 }
 
 /**
@@ -289,11 +300,14 @@ async function focusTarget(run, host, target) {
  * With `peek`, a pane in the dashboard's own tab is already on screen, so
  * nothing moves and the dashboard keeps the keyboard.
  *
+ * Resolves to the pane and the app that showed it, or `null` when no app is
+ * known to show it, as after the driver's own focus.
+ *
  * @param {Context} context
  * @param {LaneDriver} driver
  * @param {string} session
  * @param {{ peek?: boolean }} [opts]
- * @returns {Promise<void>}
+ * @returns {Promise<ShownPane | null>}
  */
 export async function showRexPane(context, driver, session, opts = {}) {
   const ref = decodeRef(session);
@@ -305,7 +319,7 @@ export async function showRexPane(context, driver, session, opts = {}) {
   if ((layer || opts.peek) && ref.host === null && target.windowId) {
     const me = await caller(run, context.env).catch(() => null);
     sameTab = me?.windowId === target.windowId;
-    if (opts.peek && sameTab) return;
+    if (opts.peek && sameTab) return null;
   }
   if (opts.peek && layer) {
     throw new Error("Peek only works in this tab. Press Enter to jump instead.");
@@ -319,6 +333,10 @@ export async function showRexPane(context, driver, session, opts = {}) {
     localApp = null;
   }
 
+  /** @param {string} app @returns {ShownPane | null} */
+  const shownBy = (app) =>
+    target.blockId ? { host: ref.host, app, sessionId: target.sessionId, blockId: target.blockId } : null;
+
   if (ref.host !== null) {
     const clients = await callJson(run, ref.host, ["api", "call", "client.list", "{}"], "rex client.list");
     const app = pickApp(clients, localApp?.label ?? null, ref.host);
@@ -331,7 +349,7 @@ export async function showRexPane(context, driver, session, opts = {}) {
     }
     if (outcome === "refused") throw new Error(REFUSED_MESSAGE);
     await focusTarget(run, ref.host, target);
-    return;
+    return shownBy(app);
   }
 
   /** @type {"shown" | "refused" | "noApp"} */
@@ -349,7 +367,41 @@ export async function showRexPane(context, driver, session, opts = {}) {
   }
   if (outcome === "shown" || (layer && sameTab)) {
     await focusTarget(run, null, target);
-    return;
+    return outcome === "shown" && localApp ? shownBy(localApp.id) : null;
   }
   await driver.focus(session);
+  return null;
+}
+
+/**
+ * Scroll the pane `showRexPane` showed so that the row `fromEnd` rows from the
+ * end of its scrollback (the last row is 1) is at its top. The app that showed
+ * the pane scrolls the pane it has focused; nothing is typed into it.
+ *
+ * @param {Context} context
+ * @param {ShownPane} shown
+ * @param {number} fromEnd
+ * @returns {Promise<void>}
+ */
+export async function scrollRexPane(context, shown, fromEnd) {
+  const run = rexRunner(context);
+  const size = await callJson(
+    run,
+    shown.host,
+    ["block", "call", "-s", shown.sessionId, "-b", shown.blockId, "size", "{}"],
+    "rex block size",
+  );
+  if (!Number.isInteger(size?.rows) || size.rows < 1) throw new Error("rex block size gave no pane height");
+
+  const up = fromEnd - size.rows;
+  const requests = [
+    { action: "client.scroll.bottom" },
+    ...(up > 0 ? [{ action: "client.scroll.lines", args: { count: -up } }] : []),
+  ];
+  const timeoutMs = shown.host === null ? APP_SELECT_TIMEOUT_MS : REMOTE_SELECT_TIMEOUT_MS;
+  for (const request of requests) {
+    if ((await perform(run, shown.host, shown.app, request, timeoutMs)) === "refused") {
+      throw new Error(REFUSED_MESSAGE);
+    }
+  }
 }
