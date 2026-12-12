@@ -8,20 +8,24 @@ fail() {
 
 version=
 force=
+rex=
+prompts=
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --version)
       if [ "$#" -lt 2 ] || [ -z "$2" ]; then
-        fail 'usage: sh install.sh [--version vX.Y.Z] [--force]'
+        fail 'usage: sh install.sh [--version vX.Y.Z] [--force] [--rex|--no-rex] [--prompt-hooks]'
       fi
       version=$2
       shift 2
       ;;
+    --rex|--no-rex) rex=$1; shift ;;
+    --prompt-hooks) prompts=--prompt-hooks; shift ;;
     --force)
       force=--force
       shift
       ;;
-    *) fail 'usage: sh install.sh [--version vX.Y.Z] [--force]' ;;
+    *) fail 'usage: sh install.sh [--version vX.Y.Z] [--force] [--rex|--no-rex] [--prompt-hooks]' ;;
   esac
 done
 
@@ -56,4 +60,4 @@ mkdir "$scratch/source"
 tar -xzf "$archive" -C "$scratch/source" --strip-components=1 2>/dev/null ||
   fail 'could not unpack the lane source archive'
 [ -f "$scratch/source/scripts/install-release.mjs" ] || fail 'invalid lane source archive'
-node "$scratch/source/scripts/install-release.mjs" "$scratch/source" "$version" "$force"
+node "$scratch/source/scripts/install-release.mjs" "$scratch/source" "$version" "$force" "$rex" "$prompts"

@@ -1,6 +1,5 @@
 -- Opens the Lane dashboard in a floating layer over the current tab.
--- Copy or link this file to ~/.config/rex/lane-dashboard.lua and add
--- require("lane-dashboard") to ~/.config/rex/init.lua.
+-- The installer places the editable shortcut in init.lua.
 
 local TERMINAL = "com.superlogical.terminal"
 local LABEL = "lane-dashboard"
@@ -51,12 +50,23 @@ local function still_running(block_id)
 end
 
 local function working_dir(block_id)
+  local pwd = rex.block.call(TERMINAL, "pwd", { block_id = block_id })
+  if pwd and pwd.pwd and pwd.pwd ~= "" then
+    return (pwd.pwd:gsub("^file://[^/]*", ""))
+  end
   local report = process(block_id) or {}
   return (report.foreground or {}).cwd or (report.child or {}).cwd
 end
 
-local function dashboard_command(extra)
+local function dashboard_command(ctx, extra)
+  local server = type(ctx.server) == "table" and ctx.server.label or ctx.server
   local command = { LANE, "dashboard" }
+  -- A launchd or systemd server may lack the user's bin directories.
+  if package.config:sub(1, 1) ~= "\\" or (server and server ~= "") then
+    command = { "sh", "-c",
+      'export PATH="$HOME/.local/bin:$PATH:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin"; exec "$@"',
+      LABEL, LANE, "dashboard" }
+  end
   for _, arg in ipairs(extra or {}) do
     if type(arg) ~= "string" then
       error("lane_dashboard: args must be an array of strings", 0)
@@ -74,7 +84,7 @@ rex.action{
   keywords = "lane worktrees agents dashboard",
   args = { args = "array?" },
   run = function(ctx, args)
-    local command = dashboard_command(args.args)
+    local command = dashboard_command(ctx, args.args)
     local view, err = rex.session.view{}
     if view == nil then
       error(err, 0)
@@ -116,5 +126,3 @@ rex.action{
     return { layer_id = layer.layer_id, block_id = layer.block_ids[1] }
   end,
 }
-
-rex.bind("shift+cmd+d", "lane_dashboard")

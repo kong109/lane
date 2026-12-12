@@ -194,7 +194,7 @@ try {
   const [source, ...args] = process.argv.slice(2);
   const force = args.includes("--force");
   const version = releaseVersion(source);
-  const tag = args.find((arg) => arg && arg !== "--force") ?? version;
+  const tag = args.find((arg) => arg && !["--force", "--rex", "--no-rex", "--prompt-hooks"].includes(arg)) ?? version;
   if (!tagPattern.test(tag)) throw new Error("expected a release tag such as v0.1.0");
   if (tag !== version) throw new Error(`tag ${tag} does not match archive version ${version}`);
   const entries = [{ relative: "package.json", directory: false }, ...runtimeEntries(source, "scripts")];
@@ -212,6 +212,8 @@ try {
   checkLauncher(launcher, force);
   publishRelease(source, releaseDir, entries);
   publishLauncher(binDir, launcher, launcherSource(join(releaseDir, "scripts", "lane.mjs")), force);
+  const { installIntegrations } = await import("./lib/install-integrations.mjs");
+  await installIntegrations(home, join(releaseDir, "scripts"), args);
   process.stdout.write(`Installed lane ${version.slice(1)} at ${launcher}\n`);
 } catch (error) {
   process.stderr.write(`lane: ${error.message}\n`);
