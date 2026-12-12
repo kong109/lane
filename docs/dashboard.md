@@ -108,17 +108,6 @@ Press `a` in the work-in-progress view to work through unstaged hunks. Staging c
 
 The primary checkout is the original working directory of a clone, even when it has another branch checked out. Lane dims its name and protects it from removal. The Mux column shows `●` when Lane has an open window for the row. A dash means there is no known window to close. You can still use `d` to inspect changes.
 
-On **Agents**, the **Agent** column identifies the CLI. Rex can display its sidebar artwork beside the short labels. The labels include `CC` for Claude, `CX` for Codex, `OC` for OpenCode, `GK` for Grok, `MU` for Muse, `⋂` for agy, `π` for pi and `⌥` for omp. If you saved a layout before these columns were added, use `C` to enable them.
-
-| Multiplexer | Session | Tab |
-| --- | --- | --- |
-| Rex | Session name | Tab name |
-| tmux | Session name | Window name |
-| Herdr | Workspace label | Tab label |
-| TUIOS | Session name | Named workspace or custom window name |
-
-A dash means the name is unavailable. The numbered suffix on a worktree distinguishes multiple agents in the same checkout.
-
 On **Worktrees**, press `a` and type a branch name. The picker lists branches in the selected clone, including which ones are already checked out there. Creating a lane uses the local controller checkout and the project’s placement settings. Selecting a remote row does not override those settings. Use `Tab` to complete it, `Ctrl+b` to choose a base, or `Ctrl+p` to choose a pull request.
 
 Use `c` to close a linked worktree’s window and keep the checkout. For a primary checkout, close its window directly in the multiplexer. To remove a linked worktree, use `r` and check the host and path in the confirmation. Manage untracked remote worktrees on their host. Review whether Lane will keep the branch before you confirm.
