@@ -149,8 +149,10 @@ describe("the list", () => {
     await app.sees("step 60 of the plan", false);
 
     // The wheel over the text scrolls it three lines and leaves the selection alone.
-    app.mouse(65, "step 40 of the plan");
-    await app.sees("lines 23-49 of 60");
+    const before = /lines (\d+)-(\d+) of 60/.exec(app.text());
+    const last = Number(before[2]);
+    app.mouse(65, `step ${last} of the plan`);
+    await app.sees(`lines ${Number(before[1]) + 3}-${last + 3} of 60`);
     expect(app.text()).toContain("2/3");
     app.type("kj");
     await app.sees("step 1 of the plan");
@@ -180,6 +182,52 @@ describe("the list", () => {
     await app.sees("end-of-oldest");
     app.mouse(0, "Esc close");
     await app.sees("Prompt history:", false);
+  });
+
+  test("keeps the Agents table behind a centered modal and blocks background clicks", async () => {
+    const app = start();
+    await app.sees("live alpha frame");
+    app.world.agents = [{ ...ALPHA, sessionName: "Review", tabName: "Docs" }, BRAVO];
+    await until(() => app.state.rows[0].tabName === "Docs", "session and tab names");
+    const size = app.frame.pageSize;
+    app.type("H");
+    await app.sees("newest: tidy the changelog");
+    expect(app.text()).toContain("Prompt history: Review / Docs");
+    const top = app.display.lines.findIndex(line => line.includes("Prompt history:"));
+    const left = app.display.lines[top].indexOf("╭");
+    expect(top).toBeGreaterThan(3);
+    expect(left).toBeGreaterThan(0);
+    expect(app.display.lines[top].indexOf("╮")).toBe(99 - left);
+    expect(app.display.lines.slice(0, top).join(" ")).toContain("bravo");
+    expect(app.frame.pageSize).toBe(size);
+    expect(app.frame.hits.every(hit => hit.action.startsWith("prompt"))).toBe(true);
+    app.mouse(0, "bravo");
+    app.type("j");
+    await app.sees("step 1 of the plan");
+    expect(app.state.index).toBe(0);
+    app.type("\x1b");
+    await app.sees("Prompt history:", false);
+    expect(app.state.rows[app.state.index].id).toBe("alpha");
+    expect(app.frame.hits.some(hit => hit.action === "row")).toBe(true);
+  });
+
+  test("log-only prompts are readable but cannot pin or focus an unrelated location", async () => {
+    const saved = history();
+    saved.entries.unshift({ line: null, text: "past the scrollback", timestamp: Date.now() });
+    const app = start({ load: async () => saved });
+    await app.sees("live alpha frame");
+    app.type("H");
+    await app.sees("past the scrollback");
+    expect(app.text()).toContain("Log only");
+    expect(app.text()).not.toContain("Enter preview");
+    app.type("\rJ\x1b[13;2uj");
+    await app.sees("newest: tidy the changelog");
+    expect(app.calls.jump).toEqual([]);
+    expect(app.state.pin).toBeFalsy();
+    expect(app.text()).toContain("Enter preview");
+    app.type("\r");
+    await app.sees("History: alpha");
+    expect(app.previewRows()[1]).toBe("history line 70");
   });
 
   test("works on a small terminal", async () => {

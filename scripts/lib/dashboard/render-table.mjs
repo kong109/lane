@@ -366,7 +366,7 @@ export function drawTable(frame, area) {
 
   const agent = worktrees ? -1 : columns.findIndex(entry => entry.name === "agent");
   // A logo needs its whole column on screen. A dialog takes the images down, so rows show symbols under it.
-  const logoX = agent >= 0 && !state.dialog && lefts[agent] + widths[agent] <= right ? lefts[agent] + 1 : undefined;
+  const logoX = agent >= 0 && !state.dialog && !state.prompts && lefts[agent] + widths[agent] <= right ? lefts[agent] + 1 : undefined;
   const headerStyle = fg(palette.header, { bold: true });
   columns.forEach(({ column }, at) => {
     const limit = Math.min(right, lefts[at] + widths[at]);

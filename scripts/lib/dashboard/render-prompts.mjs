@@ -1,5 +1,5 @@
 import { agentName, fg, scrollWindow } from "./render-format.mjs";
-import { clean, clusters, textWidth } from "./render-text.mjs";
+import { clean, clusters, nameText, textWidth, truncate } from "./render-text.mjs";
 
 /**
  * The prompt history list, timestamps on the left and the selected prompt on
@@ -14,13 +14,18 @@ import { clean, clusters, textWidth } from "./render-text.mjs";
 const TIME_WIDTH = 16;
 
 /** Footer actions, most needed first: the ones that do not fit are left out whole. */
+const CLOSE = { text: "Esc close", press: "Esc" };
+const BROWSE = [
+  { text: "j/k select", press: null },
+  { text: "^u/^d scroll", press: null },
+];
 const HINTS = [
   { text: "Enter preview", press: "Enter" },
   { text: "Shift+Enter/J jump", press: "J" },
-  { text: "Esc close", press: "Esc" },
-  { text: "↑↓ select", press: null },
-  { text: "^u/^d scroll", press: null },
+  CLOSE,
+  ...BROWSE,
 ];
+const LOG_HINTS = [CLOSE, { text: "Log only · no pane location", press: null }, ...BROWSE];
 
 /** @param {number | null} timestamp Unix milliseconds @returns {string} local time, or a dash */
 function formatTime(timestamp) {
@@ -71,21 +76,31 @@ function promptLines(entry, width) {
 }
 
 /**
- * Draw the open list in the dashboard's place, so no dashboard key hint shows while the list owns the keys.
- *
  * @param {Frame} frame
- * @param {Rect} screen
+ * @param {Rect} area
  */
-export function drawPromptOverlay(frame, screen) {
+export function drawPromptOverlay(frame, area) {
   const { state, canvas, palette, hits } = frame;
-  const overlay = /** @type {any} */ (state).prompts;
+  const overlay = state.prompts;
+  if (!overlay) return;
+  const w = Math.min(area.w, 112, Math.max(58, Math.round(area.w * 0.8)));
+  const h = Math.min(area.h, 34, Math.max(6, Math.floor(area.h * 0.65)));
+  const screen = { x: area.x + Math.floor((area.w - w) / 2), y: area.y + Math.ceil((area.h - h) / 2), w, h };
+  canvas.restyle(area, { dim: true });
+  canvas.clear(screen);
+
   const entries = overlay.history?.entries ?? [];
 
+  const row = overlay.row;
+  const location = [row.sessionName, row.tabName].map(nameText).filter(Boolean).join(" / ");
+  const name = location || agentName(row);
+  const count = entries.length ? ` ${overlay.index + 1}/${entries.length} ` : "";
+  const title = truncate(` Prompt history: ${name} `, Math.max(0, w - count.length - 3));
   canvas.box(screen, {
     rounded: true,
     style: fg(palette.helpBorder),
-    title: [[` Prompt history: ${agentName(overlay.row)} `, fg(palette.header, { bold: true })]],
-    right: entries.length > 0 ? [[` ${overlay.index + 1}/${entries.length} `, fg(palette.dimmed)]] : undefined,
+    title: [[title, fg(palette.header, { bold: true })]],
+    right: count ? [[count, fg(palette.dimmed)]] : undefined,
   });
 
   const left = screen.x + 2;
@@ -127,10 +142,10 @@ export function drawPromptOverlay(frame, screen) {
     if (failed) canvas.text(left, footerY - 1, overlay.error, fg(palette.danger), limit);
   }
 
-  const message = clean(state.message);
-  if (message) return void canvas.text(left, footerY, message, fg(palette.text), limit);
   let x = left;
-  for (const { text, press } of entries.length > 0 ? HINTS : HINTS.filter((hint) => hint.press === "Esc")) {
+  const selected = entries[overlay.index];
+  const hints = !selected ? [CLOSE] : selected.line === null ? LOG_HINTS : HINTS;
+  for (const { text, press } of hints) {
     if (x + textWidth(text) > limit) break;
     if (press !== null) hits.push({ x, y: footerY, w: textWidth(text), h: 1, action: "promptKey", value: press });
     x = canvas.text(x, footerY, text, fg(palette.dimmed), limit) + 2;

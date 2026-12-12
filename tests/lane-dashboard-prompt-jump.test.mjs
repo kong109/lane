@@ -16,6 +16,12 @@ const historyOf = (lines) => ({
 });
 const entryAt = (line, text = "continue") => ({ line, text, timestamp: null });
 
+test("a log record without a line cannot focus or scroll a terminal", async () => {
+  const entry = entryAt(null);
+  const history = { preview: "> continue", entries: [entry] };
+  await expect(jumpToPrompt({}, { mux: "rex", session: "live" }, history, entry)).rejects.toThrow("no pane location");
+});
+
 const ref = (host = null) =>
   encodeRef({ v: 1, kind: "window", host, sessionId: "session:work", windowId: "window:old", blockId: "block:agent" });
 

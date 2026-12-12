@@ -70,7 +70,7 @@ function drawDashboard(frame, screen) {
     else drawPreview(frame, preview);
   }
 
-  if (footer.h > 0) {
+  if (footer.h > 0 && !state.prompts) {
     if (state.mode === "input" && state.inputId && state.rows[state.index]?.id !== state.inputId) {
       drawStatus(frame, footer, `Input paused · ${state.config?.input_exit_key ?? "Esc"} exit · Agent unavailable`);
     } else if (state.mode === "input") drawInputPrompt(frame, footer);
@@ -131,9 +131,11 @@ export function render(state, width, height) {
   let anchor = null;
   if (columns > 0 && rows > 0) {
     if (state.diff) pageSize = drawDiff(frame, screen);
-    else if (state.prompts) drawPromptOverlay(frame, screen);
     else ({ pageSize, anchor } = drawDashboard(frame, screen));
-    if (state.dialog) {
+    if (state.prompts) {
+      frame.hits.length = 0;
+      drawPromptOverlay(frame, screen);
+    } else if (state.dialog) {
       // Only the dialog takes clicks while it is open.
       frame.hits.length = 0;
       drawDialog(frame, screen, anchor);

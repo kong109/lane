@@ -73,6 +73,7 @@ function findRow(before, at, now) {
  * @param {PromptEntry} entry
  */
 function showsPrompt(rows, entry) {
+  if (entry.line === null) return false;
   const start = squash(entry.text.split("\n")[0]).slice(0, 8);
   return squash(`${rows[entry.line] ?? ""}${rows[entry.line + 1] ?? ""}`).includes(start);
 }
@@ -158,6 +159,8 @@ async function scrollTmux(context, driver, session, find, label) {
  * @returns {Promise<void>}
  */
 export async function jumpToPrompt(context, row, history, entry, deps = {}) {
+  const line = entry.line;
+  if (line === null) throw new Error("This prompt has no pane location.");
   const label = labelOf(row);
   const session = typeof row.session === "string" ? row.session : "";
   const mux = row.mux ?? row.lane?.mux;
@@ -174,7 +177,7 @@ export async function jumpToPrompt(context, row, history, entry, deps = {}) {
   const find = (now) => {
     // The history reader may have expanded a collapsed paste that the pane never printed in full.
     const selected = history.entries.includes(entry) || showsPrompt(before, entry);
-    const at = selected ? findRow(before, entry.line, now) : null;
+    const at = selected ? findRow(before, line, now) : null;
     if (at === null) throw promptGone(label);
     return at;
   };
