@@ -223,10 +223,11 @@ export function drawDiff(frame, area) {
   let title;
   if (patch) {
     const hunk = counted.added + counted.removed > 0 ? counted : { added, removed };
-    const position = Number.isFinite(diff.hunkCount) ? `[${(Number(diff.hunkIndex) || 0) + 1}/${diff.hunkCount}] ` : "";
+    const file = clean(diff.file || diff.files?.[0]?.path) || hunkFile(raw);
+    const position = diff.hunkCount && diff.hunkCount > 0 ? `[${(diff.hunkIndex ?? 0) + 1}/${diff.hunkCount}] ` : "";
     title = [
       [" PATCH ", { fg: palette.currentRowBg, bg: palette.accent, bold: true }],
-      [` ${clean(diff.file) || hunkFile(raw)} `, fg(palette.header, { bold: true })],
+      [file ? ` ${file} ` : " ", fg(palette.header, { bold: true })],
       [position, fg(palette.keycap)],
       ...statSpans(frame, hunk.added, hunk.removed),
     ];

@@ -488,6 +488,15 @@ describe("diff views", () => {
     expect(lines.at(-1)).toStartWith("  Tab WIP | Review │ j/k Scroll │ c Commit");
   });
 
+  test("patch mode shows the file with formatted output and no counter when empty", () => {
+    const diff = { ...patch, files: [{ path: "src/formatted.js", line: 0 }], lines: ["formatted"] };
+    expect(screen({ diff }, 100, 12)).toStartWith("┌ PATCH  src/formatted.js [2/3]");
+    const empty = { ...patch, hunkCount: 0, hunkIndex: 0, lines: ["No unstaged changes"], added: 0, deleted: 0 };
+    const text = screen({ diff: empty }, 100, 12);
+    expect(text).toContain("No unstaged changes");
+    expect(text.split("\n")[0]).not.toContain("[1/0]");
+  });
+
   test("patch mode shows one hunk and its position", () => {
     expect(screen({ rows: AGENTS, diff: patch }, 100, 12)).toMatchInlineSnapshot(`
       "┌ PATCH  src/a.js [2/3] +2 -1 ─────────────────────────────────────────────────────────────────────┐
