@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { assertDriver, conformance, formatNodeRun } from "../plugins/pstack/skills/lane/scripts/lib/drivers/contract.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+import { assertDriver, conformance, formatNodeRun } from "../scripts/lib/drivers/contract.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
 
 test("background session focus checks work without an attached client", async () => {
   const summary = await conformance(() => {

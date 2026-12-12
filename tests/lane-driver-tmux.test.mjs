@@ -6,16 +6,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { assertDriver, conformance } from "../plugins/pstack/skills/lane/scripts/lib/drivers/contract.mjs";
-import { loadDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/index.mjs";
-import { createDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/tmux.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+import { assertDriver, conformance } from "../scripts/lib/drivers/contract.mjs";
+import { loadDriver } from "../scripts/lib/drivers/index.mjs";
+import { createDriver } from "../scripts/lib/drivers/tmux.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
 
 const HAS_TMUX = spawnSync("tmux", ["-V"], { encoding: "utf8" }).status === 0;
 const HAS_NODE = spawnSync("node", ["-v"], { encoding: "utf8" }).status === 0;
 const REAL_TMUX_SKIP_REASON = "tmux binary is not installed on PATH";
 const DRIVER_MODULE_URL = pathToFileURL(
-  join(import.meta.dir, "../plugins/pstack/skills/lane/scripts/lib/drivers/tmux.mjs"),
+  join(import.meta.dir, "../scripts/lib/drivers/tmux.mjs"),
 ).href;
 const E = "4210-1700000123";
 
@@ -1742,7 +1742,7 @@ describe("tmux driver: send, keys, capture, status, watch, alive, rename, focus,
     ]);
 
     const src = await readFile(
-      new URL("../plugins/pstack/skills/lane/scripts/lib/drivers/tmux.mjs", import.meta.url),
+      new URL("../scripts/lib/drivers/tmux.mjs", import.meta.url),
       "utf8",
     );
     expect(src).not.toContain("screen-classifier");
@@ -1992,7 +1992,7 @@ process.stdout.write(JSON.stringify({ seen, payload }));
 
   /**
    * @param {string} tag
-   * @param {(ctx: { socket: string, workDir: string, seedEpoch: string, seedSess: string, seedWin: string, seedPane: string, driver: import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").LaneDriver }) => Promise<void>} fn
+   * @param {(ctx: { socket: string, workDir: string, seedEpoch: string, seedSess: string, seedWin: string, seedPane: string, driver: import("../scripts/lib/types.mjs").LaneDriver }) => Promise<void>} fn
    */
   async function withSeededTmux(tag, fn) {
     const socket = `probe-64-${tag}-${process.pid}`;

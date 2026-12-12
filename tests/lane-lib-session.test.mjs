@@ -4,18 +4,18 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
-import { resolveAgent } from "../plugins/pstack/skills/lane/scripts/lib/agents.mjs";
+import { resolveAgent } from "../scripts/lib/agents.mjs";
 import {
   briefFlags,
   foreachFromFrontmatter,
   loadBrief,
   parseBriefDocument,
   renderBrief,
-} from "../plugins/pstack/skills/lane/scripts/lib/brief.mjs";
-import { parseArgs, UsageError } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext, shellArgvFor } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+} from "../scripts/lib/brief.mjs";
+import { parseArgs, UsageError } from "../scripts/lib/cli.mjs";
+import { defaultContext, shellArgvFor } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
 import {
   classifyPaneCommand,
   deliverToAgent,
@@ -24,7 +24,7 @@ import {
   resolvePaneConfiguration,
   shellQuote,
   startSession,
-} from "../plugins/pstack/skills/lane/scripts/lib/session.mjs";
+} from "../scripts/lib/session.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -56,7 +56,7 @@ function createTrackedIo(cwd, opts = {}) {
   /** @type {Array<{ argv: string[], opts: Record<string, unknown> }>} */
   const execCalls = [];
 
-  /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+  /** @type {import("../scripts/lib/types.mjs").Io} */
   const io = {
     os: targetOs,
     async exec(argv, execOpts = {}) {
@@ -79,7 +79,7 @@ function createTrackedIo(cwd, opts = {}) {
 }
 
 /**
- * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} io
+ * @param {import("../scripts/lib/types.mjs").Io} io
  * @param {string} cwd
  * @param {string[]} args
  */
@@ -107,8 +107,8 @@ async function initTempGitRepo(prefix = "lane-session-repo-") {
 }
 
 /**
- * @param {Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").PaneSpec>} [overrides]
- * @returns {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").PaneSpec}
+ * @param {Partial<import("../scripts/lib/types.mjs").PaneSpec>} [overrides]
+ * @returns {import("../scripts/lib/types.mjs").PaneSpec}
  */
 function makePane(overrides = {}) {
   return {
@@ -125,8 +125,8 @@ function makePane(overrides = {}) {
 }
 
 /**
- * @param {Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").SessionLayout>} [overrides]
- * @returns {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").SessionLayout}
+ * @param {Partial<import("../scripts/lib/types.mjs").SessionLayout>} [overrides]
+ * @returns {import("../scripts/lib/types.mjs").SessionLayout}
  */
 function makeLayout(overrides = {}) {
   return {
@@ -468,7 +468,7 @@ cat <<'EOF' > "$1"
 ---
 source: editor
 ---
-From EDITOR script   
+From EDITOR script${"   "}
 
 EOF`,
     );
@@ -517,7 +517,7 @@ EOF`,
 
     const argScript = await writeEditorScript(
       dir,
-      "with-args.sh",
+      "with args.sh",
       `flag="$1"
 target="$2"
 printf 'arg=%s\n' "$flag" > "$target"`,
@@ -1181,7 +1181,7 @@ describe("placeBrief", () => {
     const mockPuts = [];
     /** @type {string[]} */
     const mockReads = [];
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+    /** @type {import("../scripts/lib/types.mjs").Io} */
     const mockIo = {
       os: "linux",
       async exec() {
@@ -2289,7 +2289,7 @@ describe("startSession", () => {
     const { io } = createTrackedIo(dir, { os: "linux" });
     const driver = createTestDriver();
 
-    /** @type {Array<[import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").SessionLayout, string]>} */
+    /** @type {Array<[import("../scripts/lib/types.mjs").SessionLayout, string]>} */
     const cases = [
       [
         makeLayout({ fromWindowsKey: true, mode: "session", windows: [] }),
@@ -2674,7 +2674,7 @@ describe("startSession", () => {
 
     const dollarDir = join(dir, "wt-$&-$$");
     await mkdir(dollarDir, { recursive: true });
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+    /** @type {import("../scripts/lib/types.mjs").Io} */
     const winDollarIo = {
       os: "windows",
       async exec() {

@@ -5,24 +5,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { loadCommands, main, UsageError } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
+import { loadCommands, main, UsageError } from "../scripts/lib/cli.mjs";
 import {
   generateCompletions,
   SUPPORTED_SHELLS,
-} from "../plugins/pstack/skills/lane/scripts/lib/commands/completions.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+} from "../scripts/lib/commands/completions.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
 import {
   forgetPointer,
   writeLane,
   writePointer,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
-import { loadCases } from "../tools/lane-parity/cases.mjs";
+} from "../scripts/lib/lanes.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
-const COMMANDS_DIR = join(REPO_ROOT, "plugins/pstack/skills/lane/scripts/lib/commands");
-const PARITY_CASES_FILE = join(REPO_ROOT, "tools/lane-parity/cases/completions.mjs");
+const COMMANDS_DIR = join(REPO_ROOT, "scripts/lib/commands");
 const hasZsh = spawnSync("zsh", ["--version"]).status === 0;
 
 const EXPECTED_VISIBLE_COMMANDS = [
@@ -177,8 +175,8 @@ function evalBashCompletion(script, words, cword, mockDynamic = {}) {
 }
 
 /**
- * @param {Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane>} overrides
- * @returns {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane}
+ * @param {Partial<import("../scripts/lib/types.mjs").Lane>} overrides
+ * @returns {import("../scripts/lib/types.mjs").Lane}
  */
 function makeLaneRecord(overrides) {
   return {
@@ -204,7 +202,7 @@ function makeLaneRecord(overrides) {
   };
 }
 
-/** @returns {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Command[]} */
+/** @returns {import("../scripts/lib/types.mjs").Command[]} */
 function makeSyntheticCommands() {
   const noop = async () => 0;
   return [
@@ -928,30 +926,6 @@ describe("hidden lane _complete <kind>", () => {
       expect(code, tc.label).toBe(2);
       expect(io.out(), `${tc.label} stdout`).toBe("");
       expect(io.err().length, `${tc.label} stderr`).toBeGreaterThan(0);
-    }
-  });
-});
-
-describe("parity cases for completions", () => {
-  test("tools/lane-parity/cases/completions.mjs validates cleanly through loadCases", async () => {
-    const loaded = await loadCases(PARITY_CASES_FILE);
-    expect(loaded.length).toBe(5);
-    expect(loaded.map((c) => c.name)).toEqual([
-      "completions-bash",
-      "completions-zsh",
-      "completions-fish",
-      "completions-powershell",
-      "completions-elvish",
-    ]);
-
-    for (const item of loaded) {
-      expect(item.command).toBe("completions");
-      expect(item.setup).toEqual([]);
-      expect(item.compare).toEqual(["exit", "worktrees", "branches"]);
-      expect(item.mode).toBe("both");
-      expect(item.argv.length).toBe(2);
-      expect(item.argv[0]).toBe("completions");
-      expect(SUPPORTED_SHELLS).toContain(item.argv[1]);
     }
   });
 });

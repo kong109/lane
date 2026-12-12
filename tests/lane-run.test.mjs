@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
+import { main } from "../scripts/lib/cli.mjs";
 import {
   cleanupRun,
   createRun,
@@ -12,10 +12,10 @@ import {
   readResult,
   readSpec,
   validateRunId,
-} from "../plugins/pstack/skills/lane/scripts/lib/commands/_exec.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { writeLane, writePointer } from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+} from "../scripts/lib/commands/_exec.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { writeLane, writePointer } from "../scripts/lib/lanes.mjs";
 
 const GIT_ENV = {
   ...process.env,
@@ -497,7 +497,7 @@ test("_exec catches EFBIG write errors cleanly across repeated runs and writes f
   if (process.platform === "win32") return;
   await withTempDir(async (tmp) => {
     const { stateDir } = await setupHarness(tmp);
-    const laneScript = join(import.meta.dir, "../plugins/pstack/skills/lane/scripts/lane.mjs");
+    const laneScript = join(import.meta.dir, "../scripts/lane.mjs");
     for (let i = 0; i < 5; i++) {
       const runDir = await createRun(stateDir, `efbig-${i}`, {
         command: `${JSON.stringify(process.execPath)} -e "process.stdout.write('x'.repeat(8192))"`,

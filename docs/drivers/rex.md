@@ -137,7 +137,7 @@ The same stream also delivers `program_status_removed` (with `reason`: `clear`, 
 
 Rex implements the Program Status Protocol (OSC 7501) and stores records per block with five `state` values: `idle`, `working`, `blocked` (with optional `kind`: `permission`, `question`, or `auth`), `done`, and `error`.
 
-How `drivers/rex.mjs` maps Rex records to `AgentObservation` (matching `docs/lanes/audit/status.md` A3, A6, and A19):
+How `drivers/rex.mjs` maps Rex records to `AgentObservation` (matching `docs/audit/status.md` A3, A6, and A19):
 
 - The root harness and its subagents can report different states under the same foreground process. See [status selection](#status-watch-and-time-resolution) for the selection order.
 - **Lane status mapping**: `working` maps to `working`; `blocked` maps to `waiting`; `done` and `error` map to `done`; `idle` and absent records map to no status (`null`).
@@ -163,7 +163,7 @@ Latency is higher than on Tailscale hosts because every `rex -S <host>` subproce
 
 ### What does each agent CLI do on first start in a new worktree, in particular a trust prompt?
 
-A new git worktree has a path the agent CLI has not opened before. Depending on how each CLI keys its trust store (recorded from Workrex `src/agent_trust.rs` in `docs/lanes/audit/config.md` S11 and live harness runs in `plugins/pstack/skills/poteto-mode/references/foreign-harness.md`), the first start either inherits trust from the main repository or blocks on an interactive folder-trust dialog:
+A new git worktree has a path the agent CLI has not opened before. Depending on how each CLI keys its trust store (recorded from Workrex `src/agent_trust.rs` in `docs/audit/config.md` S11 and live harness runs in `plugins/pstack/skills/poteto-mode/references/foreign-harness.md`), the first start either inherits trust from the main repository or blocks on an interactive folder-trust dialog:
 
 | Agent CLI (`kind`) | Trust store file | Trust key scope | First start in a new worktree without `preapprove` | Behavior with `lane` `preapprove` or launch flags |
 | --- | --- | --- | --- | --- |
@@ -187,7 +187,7 @@ A new git worktree has a path the agent CLI has not opened before. Depending on 
 
 ## Rex driver implementation (`drivers/rex.mjs`)
 
-Unit 12 implements all 19 methods of `LaneDriver` in `plugins/pstack/skills/lane/scripts/lib/drivers/rex.mjs`. Every call passes an argument list to `rex` with `--autostart=false` and `shell: false`. No method constructs a shell string.
+Unit 12 implements all 19 methods of `LaneDriver` in `scripts/lib/drivers/rex.mjs`. Every call passes an argument list to `rex` with `--autostart=false` and `shell: false`. No method constructs a shell string.
 
 ### Session references
 

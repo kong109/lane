@@ -14,10 +14,10 @@ import {
   prepareFork,
   resolveAgent,
   resolveProfileKind,
-} from "../plugins/pstack/skills/lane/scripts/lib/agents.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
-import { forgetTrust, preapprove } from "../plugins/pstack/skills/lane/scripts/lib/trust.mjs";
+} from "../scripts/lib/agents.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
+import { forgetTrust, preapprove } from "../scripts/lib/trust.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -52,7 +52,7 @@ function createTrackedLocalIo(home, extraEnv = {}) {
   /** @type {string[]} */
   const putTargets = [];
 
-  /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+  /** @type {import("../scripts/lib/types.mjs").Io} */
   const io = {
     os: ctx.local.os,
     exec: (argv, opts) => ctx.local.exec(argv, opts),
@@ -98,7 +98,7 @@ function createFakeWindowsIo(initialFiles = new Map()) {
   const files = new Map(initialFiles);
   let putCount = 0;
 
-  /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+  /** @type {import("../scripts/lib/types.mjs").Io} */
   const io = {
     os: "windows",
     async exec() {
@@ -1535,8 +1535,8 @@ describe("preapprove and forgetTrust", () => {
     ).toEqual([]);
 
     const codexText = await readFile(join(home, ".codex", "config.toml"), "utf8");
-    expect(codexText).toContain(`[projects."${linkRepo}"]`);
-    expect(codexText).toContain(`[projects."${realpathSync(realRepo)}"]`);
+    expect(codexText).toContain(`[projects.${JSON.stringify(linkRepo)}]`);
+    expect(codexText).toContain(`[projects.${JSON.stringify(realpathSync(realRepo))}]`);
 
     const original = '{"projects":{}}\n';
     const storePath = join(home, ".claude.json");
@@ -1562,11 +1562,11 @@ describe("preapprove and forgetTrust", () => {
 
   test("concurrent preapprove processes serialize so no worktree entry is lost", async () => {
     const trustUrl = new URL(
-      "../plugins/pstack/skills/lane/scripts/lib/trust.mjs",
+      "../scripts/lib/trust.mjs",
       import.meta.url,
     ).href;
     const contextUrl = new URL(
-      "../plugins/pstack/skills/lane/scripts/lib/context.mjs",
+      "../scripts/lib/context.mjs",
       import.meta.url,
     ).href;
     const childCode = `
@@ -1864,7 +1864,7 @@ describe("preapprove and forgetTrust", () => {
     const scratch = await makeTempDir("lane-trust-scratch-");
     const original = '{"projects":{}}\n';
     await writeFile(join(remote, ".claude.json"), original);
-    const lib = new URL("../plugins/pstack/skills/lane/scripts/lib/", import.meta.url);
+    const lib = new URL("../scripts/lib/", import.meta.url);
     const writerCode = `
       import { basename } from "node:path";
       import { defaultContext } from ${JSON.stringify(new URL("context.mjs", lib).href)};
@@ -2001,11 +2001,11 @@ describe("preapprove and forgetTrust", () => {
 
   test("concurrent writers keep every remote entry with a leftover lock and eviction file", async () => {
     const trustUrl = new URL(
-      "../plugins/pstack/skills/lane/scripts/lib/trust.mjs",
+      "../scripts/lib/trust.mjs",
       import.meta.url,
     ).href;
     const contextUrl = new URL(
-      "../plugins/pstack/skills/lane/scripts/lib/context.mjs",
+      "../scripts/lib/context.mjs",
       import.meta.url,
     ).href;
     const writerCode = `
@@ -2079,11 +2079,11 @@ describe("preapprove and forgetTrust", () => {
 
   test("serializes concurrent preapprove calls even when PATH omits node", async () => {
     const trustUrl = new URL(
-      "../plugins/pstack/skills/lane/scripts/lib/trust.mjs",
+      "../scripts/lib/trust.mjs",
       import.meta.url,
     ).href;
     const contextUrl = new URL(
-      "../plugins/pstack/skills/lane/scripts/lib/context.mjs",
+      "../scripts/lib/context.mjs",
       import.meta.url,
     ).href;
     const minimalPathChild = `
@@ -2336,7 +2336,7 @@ describe("preapprove and forgetTrust", () => {
     // Create a directory at ~/.claude.json so fs.readFileSync fails with EISDIR in PREAPPROVE_PROBE_SCRIPT
     await mkdir(join(home, ".claude.json"), { recursive: true });
     const ctx = defaultContext({ cwd: home, env: { ...process.env, HOME: home } });
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+    /** @type {import("../scripts/lib/types.mjs").Io} */
     const remoteIo = {
       ...ctx.local,
       async read(hostPath) {

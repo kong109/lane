@@ -17,7 +17,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 
-import { isMain } from "../plugin.mjs";
+import { isMain } from "./is-main.mjs";
 
 export const REPORT_TOOL_NAME = "tools/lane-probe/rex.mjs";
 

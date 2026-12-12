@@ -14,11 +14,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createDriver as createRexDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/rex.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { listPointers, readLane } from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createDriver as createRexDriver } from "../scripts/lib/drivers/rex.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { listPointers, readLane } from "../scripts/lib/lanes.mjs";
+import { shellQuote } from "../scripts/lib/session.mjs";
 
 const tempDirs = [];
 afterEach(() => {
@@ -56,6 +57,7 @@ function initRepo(dir, branch = "main") {
   git(dir, ["init", "-b", branch]);
   git(dir, ["config", "user.name", "Test User"]);
   git(dir, ["config", "user.email", "test@example.com"]);
+  git(dir, ["config", "core.autocrlf", "false"]);
   writeFileSync(join(dir, "README.md"), "# demo\n", "utf8");
   git(dir, ["add", "README.md"]);
   git(dir, ["commit", "-m", "initial"]);
@@ -174,6 +176,10 @@ function writeExecutableScript(filePath, body) {
   writeFileSync(filePath, body, "utf8");
   chmodSync(filePath, 0o755);
   return filePath;
+}
+
+function writeAutoNameConfig(configDir, scriptPath, extra = "") {
+  writeUserConfig(configDir, `auto_name:\n  command: ${JSON.stringify(shellQuote(scriptPath))}\n${extra}`);
 }
 
 describe("lane add", () => {
@@ -546,10 +552,7 @@ describe("lane add", () => {
       ].join("\n"),
     );
 
-    writeUserConfig(
-      h.configDir,
-      `auto_name:\n  command: "${retryScript}"\n  background: true\n`,
-    );
+    writeAutoNameConfig(h.configDir, retryScript, "  background: true\n");
 
     expect(await h.run(["add", "-A", "-p", "Fix auth flow"])).toBe(0);
     expect(h.getStdout()).toContain("  Branch: fix-auth-flow\n");
@@ -560,7 +563,7 @@ describe("lane add", () => {
       join(h.root, "auto-name-bad.mjs"),
       `#!${process.execPath}\nprocess.stdout.write("not a valid branch name at all!\\n");\n`,
     );
-    writeUserConfig(h.configDir, `auto_name:\n  command: "${badScript}"\n`);
+    writeAutoNameConfig(h.configDir, badScript);
     expect(await h.run(["add", "-A", "-p", "Broken"])).toBe(1);
 
     let seq = 0;
@@ -576,7 +579,7 @@ describe("lane add", () => {
         'process.stdout.write(`gen-branch-${n}\\n`);',
       ].join("\n"),
     );
-    writeUserConfig(h.configDir, `auto_name:\n  command: "${multiScript}"\n`);
+    writeAutoNameConfig(h.configDir, multiScript);
     expect(await h.run(["add", "-A", "--foreach", "k:a,b", "-p", "Do {{ k }}"])).toBe(0);
     expect(readFileSync(seqFile, "utf8")).toBe("1");
     expect(existsSync(join(h.root, "demo__worktrees", "gen-branch-1-a"))).toBe(true);
@@ -665,7 +668,7 @@ describe("lane add", () => {
     writeFileSync(join(h.repoDir, "cfg.txt"), "v1\n", "utf8");
     writeFileSync(
       join(h.repoDir, ".lane.yaml"),
-      `files:\n  copy:\n    - cfg.txt\npost_create:\n  - printf x >> ${hookMarker}\n`,
+      `files:\n  copy:\n    - cfg.txt\npost_create:\n  - ${JSON.stringify(`printf x >> ${shellQuote(hookMarker)}`)}\n`,
       "utf8",
     );
 
@@ -1021,7 +1024,7 @@ describe("lane add", () => {
         'process.stdout.write("smart-base\\n");',
       ].join("\n"),
     );
-    writeUserConfig(h.configDir, `auto_name:\n  command: "${autoScript}"\n`);
+    writeAutoNameConfig(h.configDir, autoScript);
     expect(await h.run(["add", "-A", "-n", "2", "-p", "Build thing"])).toBe(0);
     expect(readFileSync(callCountFile, "utf8")).toBe("1");
     expect(existsSync(join(h.root, "demo__worktrees", "smart-base-1"))).toBe(true);
@@ -1109,7 +1112,7 @@ describe("lane add", () => {
 
   test("reads socket-backed piped stdin for --foreach when spawned via child_process", async () => {
     const h = makeHarness();
-    const cli = join(import.meta.dir, "..", "plugins", "pstack", "skills", "lane", "scripts", "lane.mjs");
+    const cli = join(import.meta.dir, "..", "scripts", "lane.mjs");
     const child = spawn("node", [cli, "add", "--dry-run", "pipe"], {
       cwd: h.repoDir,
       env: h.env,
@@ -1278,7 +1281,7 @@ describe("lane add", () => {
 
   test("waits for EOF on slow socket-backed piped stdin", async () => {
     const h = makeHarness();
-    const cli = join(import.meta.dir, "..", "plugins", "pstack", "skills", "lane", "scripts", "lane.mjs");
+    const cli = join(import.meta.dir, "..", "scripts", "lane.mjs");
     const child = spawn("node", [cli, "add", "--dry-run", "pipe"], {
       cwd: h.repoDir,
       env: h.env,
@@ -1313,7 +1316,7 @@ describe("lane add", () => {
       join(h.root, "name-gen"),
       `#!/bin/sh\necho call >> "${callsFile}"\necho generated\n`,
     );
-    writeUserConfig(h.configDir, `auto_name:\n  command: "${script}"\n`);
+    writeAutoNameConfig(h.configDir, script);
 
     expect(
       await h.run([

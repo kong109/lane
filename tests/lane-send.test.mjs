@@ -5,18 +5,18 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { sendToLane } from "../plugins/pstack/skills/lane/scripts/lib/commands/send.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { gitCommonDir, gitDir } from "../plugins/pstack/skills/lane/scripts/lib/git.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { sendToLane } from "../scripts/lib/commands/send.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { gitCommonDir, gitDir } from "../scripts/lib/git.mjs";
 import {
   projectOf,
   readSent,
   writeLane,
   writePointer,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
-import { fenceAdmits } from "../plugins/pstack/skills/lane/scripts/lib/status.mjs";
+} from "../scripts/lib/lanes.mjs";
+import { fenceAdmits } from "../scripts/lib/status.mjs";
 
 const GIT_ENV = {
   ...process.env,
@@ -141,7 +141,7 @@ async function setupLane(tmp, opts = {}) {
   }
 
   const project = opts.project ?? (await projectOf(ctx.local, repo));
-  /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane} */
+  /** @type {import("../scripts/lib/types.mjs").Lane} */
   const lane = {
     handle,
     project,
@@ -406,7 +406,7 @@ test("exit 4 ambiguous_target when two lanes share a handle across projects", as
     const env1 = await setupLane(tmp, { repoName: "repo-one", handle: "dup", project: "org/one" });
     const repo2 = await initRepo(join(tmp, "repo-two"));
     const wt2 = await addWorktree(repo2, join(tmp, "repo-two__worktrees", "dup"), "feat-dup");
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane} */
+    /** @type {import("../scripts/lib/types.mjs").Lane} */
     const lane2 = {
       ...env1.lane,
       project: "org/two",

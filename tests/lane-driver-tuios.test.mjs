@@ -7,8 +7,8 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
-import { assertDriver, conformance } from "../plugins/pstack/skills/lane/scripts/lib/drivers/contract.mjs";
-import { loadDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/index.mjs";
+import { assertDriver, conformance } from "../scripts/lib/drivers/contract.mjs";
+import { loadDriver } from "../scripts/lib/drivers/index.mjs";
 import {
   buildExecLine,
   buildObservation,
@@ -22,12 +22,12 @@ import {
   REPORTED_AGENT_KINDS,
   translateKey,
   wrapForNonPosixShell,
-} from "../plugins/pstack/skills/lane/scripts/lib/drivers/tuios.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
-import { waitFor } from "../plugins/pstack/skills/lane/scripts/lib/status.mjs";
+} from "../scripts/lib/drivers/tuios.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
+import { waitFor } from "../scripts/lib/status.mjs";
 
 /**
- * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").AgentObservation | null} obs
+ * @param {import("../scripts/lib/types.mjs").AgentObservation | null} obs
  */
 function assertObservationInvariants(obs) {
   if (obs === null) return;
@@ -2534,11 +2534,11 @@ describe("tuios driver fake-transport unit tests (all 19 methods, local & remote
 
   test("waitForShellReady sleep keeps Node alive under runLauncher without unsettled exit", () => {
     const tuiosModuleUrl = new URL(
-      "../plugins/pstack/skills/lane/scripts/lib/drivers/tuios.mjs",
+      "../scripts/lib/drivers/tuios.mjs",
       import.meta.url,
     ).href;
     const laneModuleUrl = new URL(
-      "../plugins/pstack/skills/lane/scripts/lane.mjs",
+      "../scripts/lane.mjs",
       import.meta.url,
     ).href;
     const probeScript = [
@@ -2590,11 +2590,11 @@ describe("tuios driver fake-transport unit tests (all 19 methods, local & remote
 
   test("watch livenessTimer keeps Node alive until window closes and clears without leaking", () => {
     const tuiosModuleUrl = new URL(
-      "../plugins/pstack/skills/lane/scripts/lib/drivers/tuios.mjs",
+      "../scripts/lib/drivers/tuios.mjs",
       import.meta.url,
     ).href;
     const laneModuleUrl = new URL(
-      "../plugins/pstack/skills/lane/scripts/lane.mjs",
+      "../scripts/lane.mjs",
       import.meta.url,
     ).href;
     const probeScript = [
@@ -2650,11 +2650,11 @@ describe("tuios driver fake-transport unit tests (all 19 methods, local & remote
 
   test("default transport socket and cli timeout timers clear cleanly without holding Node open", () => {
     const tuiosModuleUrl = new URL(
-      "../plugins/pstack/skills/lane/scripts/lib/drivers/tuios.mjs",
+      "../scripts/lib/drivers/tuios.mjs",
       import.meta.url,
     ).href;
     const laneModuleUrl = new URL(
-      "../plugins/pstack/skills/lane/scripts/lane.mjs",
+      "../scripts/lane.mjs",
       import.meta.url,
     ).href;
     const probeScript = [
@@ -2712,7 +2712,7 @@ describe("tuios driver fake-transport unit tests (all 19 methods, local & remote
 
   test("failed multi-pane open aborts sibling waitForShellReady sleep with zero active Timeout handles and no post-reject calls", () => {
     const tuiosModuleUrl = new URL(
-      "../plugins/pstack/skills/lane/scripts/lib/drivers/tuios.mjs",
+      "../scripts/lib/drivers/tuios.mjs",
       import.meta.url,
     ).href;
     const probeScript = [

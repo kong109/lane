@@ -4,17 +4,17 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
-import { branchList, gitDir, worktreeList } from "../plugins/pstack/skills/lane/scripts/lib/git.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
+import { branchList, gitDir, worktreeList } from "../scripts/lib/git.mjs";
 import {
   forgetPointer,
   listPointers,
   writeLane,
   writePointer,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+} from "../scripts/lib/lanes.mjs";
 
 const FIXED_NOW = new Date("2026-06-01T12:00:00Z");
 const OLD_COMMIT_DATE = "2026-05-30T10:00:00Z";
@@ -95,10 +95,10 @@ function mergeBranchIntoMain(repoDir, branch, { date = OLD_COMMIT_DATE } = {}) {
 }
 
 /**
- * @param {Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Pr> & { number: number, state: "open" | "merged" | "closed", branch: string, head: string }} overrides
+ * @param {Partial<import("../scripts/lib/types.mjs").Pr> & { number: number, state: "open" | "merged" | "closed", branch: string, head: string }} overrides
  */
 function makePr(overrides) {
-  /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Pr} */
+  /** @type {import("../scripts/lib/types.mjs").Pr} */
   const pr = {
     number: overrides.number,
     state: overrides.state,
@@ -116,7 +116,7 @@ function makePr(overrides) {
 }
 
 /**
- * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Pr[]} prs
+ * @param {import("../scripts/lib/types.mjs").Pr[]} prs
  */
 function toGhPayload(prs) {
   return JSON.stringify(
@@ -137,10 +137,10 @@ function toGhPayload(prs) {
 }
 
 /**
- * @param {Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane> & { handle: string, worktree: string, branch: string }} overrides
+ * @param {Partial<import("../scripts/lib/types.mjs").Lane> & { handle: string, worktree: string, branch: string }} overrides
  */
 function makeLane(overrides) {
-  /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane} */
+  /** @type {import("../scripts/lib/types.mjs").Lane} */
   return {
     handle: overrides.handle,
     project: overrides.project ?? "demo/app",

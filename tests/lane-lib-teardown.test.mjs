@@ -14,18 +14,18 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
-import { main, parseArgs } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { command as teardownCommand } from "../plugins/pstack/skills/lane/scripts/lib/commands/_teardown.mjs";
-import { defaultContext, shellArgvFor } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { buildExecLine } from "../plugins/pstack/skills/lane/scripts/lib/drivers/tuios.mjs";
-import { EXIT, LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+import { main, parseArgs } from "../scripts/lib/cli.mjs";
+import { command as teardownCommand } from "../scripts/lib/commands/_teardown.mjs";
+import { defaultContext, shellArgvFor } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { buildExecLine } from "../scripts/lib/drivers/tuios.mjs";
+import { EXIT, LaneError } from "../scripts/lib/errors.mjs";
 import {
   gitDir,
   localBranchExists,
   worktreeAdd,
   worktreeList,
-} from "../plugins/pstack/skills/lane/scripts/lib/git.mjs";
+} from "../scripts/lib/git.mjs";
 import {
   clonePath,
   listPointers,
@@ -33,7 +33,7 @@ import {
   readLane,
   writeLane,
   writePointer,
-} from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
+} from "../scripts/lib/lanes.mjs";
 import {
   buildDeferredTeardownArgv,
   captureWorktreeIdentity,
@@ -47,8 +47,9 @@ import {
   removeTreeQuarantined,
   resolveLocalWorktreePath,
   runDeferredTeardown,
-} from "../plugins/pstack/skills/lane/scripts/lib/teardown.mjs";
-import { preapprove } from "../plugins/pstack/skills/lane/scripts/lib/trust.mjs";
+} from "../scripts/lib/teardown.mjs";
+import { preapprove } from "../scripts/lib/trust.mjs";
+import { shellQuote } from "../scripts/lib/session.mjs";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -283,7 +284,7 @@ function makeTestContext({
 }
 
 function makeHostIoFromDriver(driver, muxHost, os = "linux") {
-  /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Io} */
+  /** @type {import("../scripts/lib/types.mjs").Io} */
   return {
     os,
     exec(argv, opts = {}) {
@@ -641,9 +642,9 @@ describe("removeLane: local teardown, call order, convergence, and safety", () =
     const museTrustPath = join(customXdg, "muse", "trust.json");
     const agyTrustPath = join(home, ".gemini", "antigravity-cli", "settings.json");
     const claudeTrustPath = join(home, ".claude.json");
-    expect(await readFile(museTrustPath, "utf8")).toContain(wtPath);
-    expect(await readFile(agyTrustPath, "utf8")).toContain(wtPath);
-    expect(await readFile(claudeTrustPath, "utf8")).toContain(repoDir);
+    expect(await readFile(museTrustPath, "utf8")).toContain(JSON.stringify(wtPath).slice(1, -1));
+    expect(await readFile(agyTrustPath, "utf8")).toContain(JSON.stringify(wtPath).slice(1, -1));
+    expect(await readFile(claudeTrustPath, "utf8")).toContain(JSON.stringify(repoDir).slice(1, -1));
 
     const driver = createTestDriver();
     const agentRef = await driver.open(null, {
@@ -684,7 +685,7 @@ describe("removeLane: local teardown, call order, convergence, and safety", () =
       },
       hooks: {
         pre_remove: [
-          `node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ cwd: process.cwd(), handle: process.env.LANE_HANDLE, wt: process.env.LANE_WORKTREE_PATH, root: process.env.LANE_PROJECT_ROOT }))' '${hookDumpPath}'`,
+          `node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ cwd: process.cwd(), handle: process.env.LANE_HANDLE, wt: process.env.LANE_WORKTREE_PATH, root: process.env.LANE_PROJECT_ROOT }))' ${shellQuote(hookDumpPath)}`,
         ],
       },
     });
@@ -727,9 +728,9 @@ describe("removeLane: local teardown, call order, convergence, and safety", () =
     expect(hookDump.wt).toBe(wtPath);
     expect(hookDump.root).toBe(repoDir);
 
-    expect(await readFile(museTrustPath, "utf8")).not.toContain(wtPath);
-    expect(await readFile(agyTrustPath, "utf8")).not.toContain(wtPath);
-    expect(await readFile(claudeTrustPath, "utf8")).toContain(repoDir);
+    expect(await readFile(museTrustPath, "utf8")).not.toContain(JSON.stringify(wtPath).slice(1, -1));
+    expect(await readFile(agyTrustPath, "utf8")).not.toContain(JSON.stringify(wtPath).slice(1, -1));
+    expect(await readFile(claudeTrustPath, "utf8")).toContain(JSON.stringify(repoDir).slice(1, -1));
 
     expect(existsSync(wtPath)).toBe(false);
     expect(gitCalls.some((argv) => argv.includes("worktree") && argv.includes("remove"))).toBe(false);
@@ -777,20 +778,21 @@ describe("removeLane: local teardown, call order, convergence, and safety", () =
     await writeLane(io, lane);
 
     const hookMarker = join(base, "hook-ran");
+    const hook = `touch ${shellQuote(hookMarker)}`;
     const config = makeBaseConfig({
       hooks: {
-        pre_remove: [`touch '${hookMarker}'`],
+        pre_remove: [hook],
       },
     });
 
     const baseCtx = makeTestContext({ cwd: repoDir, home, driver, config });
     let pointerCountAtTrashDelete = -1;
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Context} */
+    /** @type {import("../scripts/lib/types.mjs").Context} */
     let ctx;
     const spyLocal = {
       ...baseCtx.ctx.local,
       async exec(argv, opts) {
-        if (argv[0] === "bash" && argv[2]?.includes(hookMarker)) {
+        if (argv[0] === "bash" && argv[2] === hook) {
           steps.push("pre_remove.hook");
         } else if (
           argv[1] === "-e" &&
@@ -1542,7 +1544,7 @@ process.exit(res.status ?? 1);
 
     const driver = createTestDriver();
     const config = makeBaseConfig({
-      hooks: { pre_remove: [`printf '%s' "$LANE_HANDLE" > '${hookFile}'`] },
+      hooks: { pre_remove: [`printf '%s' "$LANE_HANDLE" > ${shellQuote(hookFile)}`] },
     });
     const { ctx } = makeTestContext({ cwd: repoDir, home, driver, config });
 
@@ -1553,7 +1555,7 @@ process.exit(res.status ?? 1);
     );
 
     expect(await readFile(hookFile, "utf8")).toBe("plain-wt");
-    expect(await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")).not.toContain(wtPath);
+    expect(await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")).not.toContain(JSON.stringify(wtPath).slice(1, -1));
     expect(existsSync(wtPath)).toBe(false);
     expect(await localBranchExists(io, repoDir, "plain-wt")).toBe(false);
   });
@@ -1651,7 +1653,7 @@ process.exit(res.status ?? 1);
     expect(existsSync(failWt)).toBe(true);
     expect(await localBranchExists(io, repoDir, "feat-fail-hook")).toBe(true);
     expect((await listPointers(failCtx)).length).toBe(1);
-    expect(await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")).toContain(failWt);
+    expect(await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")).toContain(JSON.stringify(failWt).slice(1, -1));
 
     await removeLane(
       failCtx,
@@ -2561,7 +2563,7 @@ describe("deferred teardown (caller inside lane window and _teardown command)", 
     const hookFile1 = join(base, "hook-1.txt");
     const cfg1 = makeBaseConfig({
       layout: { mode: "session", defaultSession: "default-main" },
-      hooks: { pre_remove: [`echo ran > '${hookFile1}'`] },
+      hooks: { pre_remove: [`echo ran > ${shellQuote(hookFile1)}`] },
     });
     const { ctx: ctx1 } = makeTestContext({
       cwd: repoDir,
@@ -2602,7 +2604,7 @@ describe("deferred teardown (caller inside lane window and _teardown command)", 
     expect(existsSync(wt1)).toBe(false);
     expect(await localBranchExists(io, repoDir, "feat-self-agent")).toBe(false);
     expect(await listPointers(ctx1)).toEqual([]);
-    expect(await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")).not.toContain(wt1);
+    expect(await readFile(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")).not.toContain(JSON.stringify(wt1).slice(1, -1));
 
     const wt2 = await createWorktreeFixture(io, repoDir, "feat-self-extra");
     const driver2 = createTestDriver();
@@ -3171,7 +3173,7 @@ describe("round 2 regression coverage", () => {
       env: cleanEnv({ HOME: home, XDG_CONFIG_HOME: customXdg }),
     });
     const museTrustPath = join(customXdg, "muse", "trust.json");
-    expect(await readFile(museTrustPath, "utf8")).toContain(wt);
+    expect(await readFile(museTrustPath, "utf8")).toContain(JSON.stringify(wt).slice(1, -1));
 
     const recorderScript = join(base, "record-secret-check.mjs");
     const recordFile = join(base, "secret-argv.json");
@@ -3230,11 +3232,13 @@ describe("round 2 regression coverage", () => {
     const capturedArgv = JSON.parse(await waitForFile(recordFile));
     expect(capturedArgv.join(" ")).not.toContain("ANTHROPIC_API_KEY");
     expect(capturedArgv.join(" ")).not.toContain("dummy-aaaa");
-    expect(capturedArgv.join(" ")).toContain(customXdg);
+    const agentEnvFlag = capturedArgv.find((arg) => arg.startsWith("--agent-env="));
+    expect(agentEnvFlag).toBeDefined();
+    expect(JSON.parse(agentEnvFlag.slice("--agent-env=".length)).XDG_CONFIG_HOME).toBe(customXdg);
 
     const fastArgv = capturedArgv.map((a) => (a.startsWith("--delay-ms=") ? "--delay-ms=0" : a));
     expect(await main(fastArgv, ctx)).toBe(0);
-    expect(await readFile(museTrustPath, "utf8")).not.toContain(wt);
+    expect(await readFile(museTrustPath, "utf8")).not.toContain(JSON.stringify(wt).slice(1, -1));
     expect(existsSync(wt)).toBe(false);
   });
 
@@ -3319,7 +3323,7 @@ describe("round 2 regression coverage", () => {
 
     await preapprove(io, { kind: "agy", repo: repoDir, worktree: wt, env: cleanEnv({ HOME: home }) });
     const agyTrustPath = join(home, ".gemini", "antigravity-cli", "settings.json");
-    expect(await readFile(agyTrustPath, "utf8")).toContain(wt);
+    expect(await readFile(agyTrustPath, "utf8")).toContain(JSON.stringify(wt).slice(1, -1));
 
     const driver = createTestDriver();
     const { ctx, streams } = makeTestContext({ cwd: repoDir, home, driver });
@@ -3340,7 +3344,7 @@ describe("round 2 regression coverage", () => {
     expect(code).toBe(1);
     expect(streams.err()).toContain("identity changed");
     expect(existsSync(wt)).toBe(true);
-    expect(await readFile(agyTrustPath, "utf8")).toContain(wt);
+    expect(await readFile(agyTrustPath, "utf8")).toContain(JSON.stringify(wt).slice(1, -1));
   });
 
   test("refused teardown (main worktree or identity mismatch) leaves trust stores untouched", async () => {
@@ -3372,7 +3376,7 @@ describe("round 2 regression coverage", () => {
         agentEnv: {},
       }),
     );
-    expect(await readFile(agyTrustPath, "utf8")).toContain(repoDir);
+    expect(await readFile(agyTrustPath, "utf8")).toContain(JSON.stringify(repoDir).slice(1, -1));
 
     const id = await captureWorktreeIdentity(io, wt, { repo: repoDir });
     await expectLaneError(() =>
@@ -3396,7 +3400,7 @@ describe("round 2 regression coverage", () => {
         },
       }),
     );
-    expect(await readFile(agyTrustPath, "utf8")).toContain(wt);
+    expect(await readFile(agyTrustPath, "utf8")).toContain(JSON.stringify(wt).slice(1, -1));
     expect(existsSync(wt)).toBe(true);
   });
 
@@ -3686,8 +3690,8 @@ describe("round 3 regression coverage", () => {
 
     const museTrustPath = join(home, ".config", "muse", "trust.json");
     const agyTrustPath = join(home, ".gemini", "antigravity-cli", "settings.json");
-    const museBefore = await readFile(museTrustPath, "utf8");
-    const agyBefore = await readFile(agyTrustPath, "utf8");
+    const museBefore = Object.keys(JSON.parse(await readFile(museTrustPath, "utf8")).projects);
+    const agyBefore = JSON.parse(await readFile(agyTrustPath, "utf8")).trustedWorkspaces;
     expect(museBefore).toContain(logicalWt);
     expect(museBefore).toContain(canonicalWt);
     expect(agyBefore).toContain(logicalWt);
@@ -3740,8 +3744,8 @@ describe("round 3 regression coverage", () => {
     expect(await main(fastArgv, ctx)).toBe(0);
 
     expect(existsSync(realWt)).toBe(false);
-    const museAfter = await readFile(museTrustPath, "utf8");
-    const agyAfter = await readFile(agyTrustPath, "utf8");
+    const museAfter = Object.keys(JSON.parse(await readFile(museTrustPath, "utf8")).projects);
+    const agyAfter = JSON.parse(await readFile(agyTrustPath, "utf8")).trustedWorkspaces;
     expect(museAfter).not.toContain(logicalWt);
     expect(museAfter).not.toContain(canonicalWt);
     expect(agyAfter).not.toContain(logicalWt);
@@ -3825,7 +3829,7 @@ describe("round 3 regression coverage", () => {
       env: cleanEnv({ HOME: home, XDG_CONFIG_HOME: "" }),
     });
     const defaultMuseTrust = join(home, ".config", "muse", "trust.json");
-    expect(await readFile(defaultMuseTrust, "utf8")).toContain(wtSync);
+    expect(JSON.parse(await readFile(defaultMuseTrust, "utf8")).projects[wtSync]).toBeDefined();
 
     const driver = createTestDriver();
     const laneSync = makeLaneRecord({
@@ -3848,7 +3852,7 @@ describe("round 3 regression coverage", () => {
       { lane: laneSync, worktree: wtSync, branch: "feat-empty-xdg-sync", host: "local" },
       { hooks: false, keepBranch: false, checked: true },
     );
-    expect(await readFile(defaultMuseTrust, "utf8")).not.toContain(wtSync);
+    expect(JSON.parse(await readFile(defaultMuseTrust, "utf8")).projects[wtSync]).toBeUndefined();
 
     // Deferred path
     const wtDef = await createWorktreeFixture(io, repoDir, "feat-empty-xdg-def");
@@ -3858,7 +3862,7 @@ describe("round 3 regression coverage", () => {
       worktree: wtDef,
       env: cleanEnv({ HOME: home, XDG_CONFIG_HOME: "" }),
     });
-    expect(await readFile(defaultMuseTrust, "utf8")).toContain(wtDef);
+    expect(JSON.parse(await readFile(defaultMuseTrust, "utf8")).projects[wtDef]).toBeDefined();
 
     const recorderScript = join(base, "record-empty-xdg.mjs");
     const recordFile = join(base, "empty-xdg-argv.json");
@@ -3903,6 +3907,6 @@ describe("round 3 regression coverage", () => {
     expect(capturedArgv.join(" ")).toContain('--agent-env={"XDG_CONFIG_HOME":""}');
     const fastArgv = capturedArgv.map((a) => (a.startsWith("--delay-ms=") ? "--delay-ms=0" : a));
     expect(await main(fastArgv, defCtx)).toBe(0);
-    expect(await readFile(defaultMuseTrust, "utf8")).not.toContain(wtDef);
+    expect(JSON.parse(await readFile(defaultMuseTrust, "utf8")).projects[wtDef]).toBeUndefined();
   });
 });

@@ -4,11 +4,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const laneDir = join(repoRoot, "plugins", "pstack", "skills", "lane");
 
 describe("lane component license and notice", () => {
-  test("plugins/pstack/skills/lane/LICENSE contains MIT terms and required copyright lines", () => {
-    const licensePath = join(laneDir, "LICENSE");
+  test("LICENSE contains MIT terms and required copyright lines", () => {
+    const licensePath = join(repoRoot, "LICENSE");
     expect(existsSync(licensePath)).toBe(true);
 
     const text = readFileSync(licensePath, "utf8");
@@ -21,8 +20,8 @@ describe("lane component license and notice", () => {
     expect(text).toContain("Copyright (c) 2026 pstack-multiharness contributors");
   });
 
-  test("plugins/pstack/skills/lane/NOTICE is a single paragraph attributing Workrex and workmux", () => {
-    const noticePath = join(laneDir, "NOTICE");
+  test("NOTICE is a single paragraph attributing Workrex and workmux", () => {
+    const noticePath = join(repoRoot, "NOTICE");
     expect(existsSync(noticePath)).toBe(true);
 
     const text = readFileSync(noticePath, "utf8").trim();
@@ -38,8 +37,8 @@ describe("lane component license and notice", () => {
     expect(text).toContain("MIT license");
   });
 
-  test("plugins/pstack/skills/lane/scripts/vendor/LICENSE remains intact", () => {
-    const vendorLicensePath = join(laneDir, "scripts", "vendor", "LICENSE");
+  test("scripts/vendor/LICENSE remains intact", () => {
+    const vendorLicensePath = join(repoRoot, "scripts", "vendor", "LICENSE");
     expect(existsSync(vendorLicensePath)).toBe(true);
 
     const text = readFileSync(vendorLicensePath, "utf8");

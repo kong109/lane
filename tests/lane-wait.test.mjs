@@ -3,13 +3,12 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { main } from "../plugins/pstack/skills/lane/scripts/lib/cli.mjs";
-import { WAIT_CLOCK, decide, runLoop } from "../plugins/pstack/skills/lane/scripts/lib/commands/wait.mjs";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { writeLane, writePointer, writeSent } from "../plugins/pstack/skills/lane/scripts/lib/lanes.mjs";
-import { POLL_INTERVAL_MS } from "../plugins/pstack/skills/lane/scripts/lib/status.mjs";
-import { loadCases } from "../tools/lane-parity/cases.mjs";
+import { main } from "../scripts/lib/cli.mjs";
+import { WAIT_CLOCK, decide, runLoop } from "../scripts/lib/commands/wait.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { writeLane, writePointer, writeSent } from "../scripts/lib/lanes.mjs";
+import { POLL_INTERVAL_MS } from "../scripts/lib/status.mjs";
 
 const BASE_MS = Date.parse("2026-06-15T12:00:00.000Z");
 
@@ -132,7 +131,7 @@ async function createFixture(fOpts = {}) {
     if (laneOpts.openSession !== false && session === null) session = await openAgent(rawDriver, handle, wtPath);
     if (session !== null && laneOpts.observation !== undefined) rawDriver.setStatus(session, laneOpts.observation);
 
-    /** @type {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Lane} */
+    /** @type {import("../scripts/lib/types.mjs").Lane} */
     const record = {
       handle, project: laneOpts.project ?? "repo", host: laneOpts.host ?? "local", mux: laneOpts.mux ?? "rex",
       worktree: wtPath, branch, base: "main", agent: "claude", session, launch: laneOpts.launch ?? null,
@@ -816,12 +815,5 @@ describe("lane wait integration", () => {
     const res = await fx.runCli(["wait", "--timeout", "10", "headless-moved"]);
     expect(res).toEqual({ code: 0, stdout: "", stderr: "headless-moved: removed (4s)\n" });
     expect(remoteInspectCalls).toBeGreaterThanOrEqual(2);
-  });
-
-  test("tools/lane-parity/cases/wait.mjs passes loadCases policy validation", async () => {
-    const casesPath = new URL("../tools/lane-parity/cases/wait.mjs", import.meta.url).pathname;
-    const cases = await loadCases(casesPath);
-    expect(cases.length).toBe(5);
-    expect(cases.every((c) => c.command === "wait")).toBe(true);
   });
 });

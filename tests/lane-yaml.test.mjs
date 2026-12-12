@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
-import { parseYaml } from "../plugins/pstack/skills/lane/scripts/lib/yaml.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
+import { parseYaml } from "../scripts/lib/yaml.mjs";
 
 /**
  * @param {() => unknown} fn

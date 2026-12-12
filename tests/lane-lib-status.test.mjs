@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
 import {
   FENCE_LAPSE_MS,
   FIRST_HOOK_GRACE_MS,
@@ -13,7 +13,7 @@ import {
   sameSecond,
   sleepToNextSecond,
   waitFor,
-} from "../plugins/pstack/skills/lane/scripts/lib/status.mjs";
+} from "../scripts/lib/status.mjs";
 
 const T0_MS = Date.parse("2026-06-01T12:00:00.000Z");
 
@@ -34,8 +34,8 @@ function dateAt(offsetMs) {
 }
 
 /**
- * @param {Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").AgentObservation>} overrides
- * @returns {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").AgentObservation}
+ * @param {Partial<import("../scripts/lib/types.mjs").AgentObservation>} overrides
+ * @returns {import("../scripts/lib/types.mjs").AgentObservation}
  */
 function obs(overrides = {}) {
   return {
@@ -48,8 +48,8 @@ function obs(overrides = {}) {
 }
 
 /**
- * @typedef {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").AgentObservation} AgentObservation
- * @typedef {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").LaneDriver} LaneDriver
+ * @typedef {import("../scripts/lib/types.mjs").AgentObservation} AgentObservation
+ * @typedef {import("../scripts/lib/types.mjs").LaneDriver} LaneDriver
  */
 
 /**
@@ -80,7 +80,7 @@ async function openAgentSession(driver, opts = {}) {
 
 /**
  * @param {() => unknown} fn
- * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").ErrorKind} kind
+ * @param {import("../scripts/lib/types.mjs").ErrorKind} kind
  */
 function expectLaneError(fn, kind = "error") {
   let caught;
@@ -95,7 +95,7 @@ function expectLaneError(fn, kind = "error") {
 
 /**
  * @param {() => Promise<unknown>} fn
- * @param {import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").ErrorKind} kind
+ * @param {import("../scripts/lib/types.mjs").ErrorKind} kind
  */
 async function expectAsyncLaneError(fn, kind = "error") {
   let caught;

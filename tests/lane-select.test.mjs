@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { defaultContext } from "../plugins/pstack/skills/lane/scripts/lib/context.mjs";
-import { detectMux, selectDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/select.mjs";
-import { createTestDriver } from "../plugins/pstack/skills/lane/scripts/lib/drivers/test.mjs";
-import { LaneError } from "../plugins/pstack/skills/lane/scripts/lib/errors.mjs";
+import { defaultContext } from "../scripts/lib/context.mjs";
+import { detectMux, selectDriver } from "../scripts/lib/drivers/select.mjs";
+import { createTestDriver } from "../scripts/lib/drivers/test.mjs";
+import { LaneError } from "../scripts/lib/errors.mjs";
 
 const REX_ENV = { REX_BLOCK: "block:00000000-0000-0000-0000-000000000001" };
 const TUIOS_ENV = { TUIOS_ENV: "1" };
@@ -49,8 +49,8 @@ async function expectAsyncLaneError(promise) {
  *   env?: Record<string, string>,
  *   availability?: Partial<Record<"rex" | "tuios" | "herdr" | "tmux", boolean | ((host: string | null) => boolean)>>,
  *   hosts?: Record<string, { os: "macos" | "linux" | "windows", projects: string, rex?: string, tuios?: string, herdr?: string }>,
- *   driverOverrides?: Partial<Record<"rex" | "tuios" | "herdr" | "tmux", () => Promise<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").LaneDriver>>>,
- *   hostName?: import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Context["hostName"],
+ *   driverOverrides?: Partial<Record<"rex" | "tuios" | "herdr" | "tmux", () => Promise<import("../scripts/lib/types.mjs").LaneDriver>>>,
+ *   hostName?: import("../scripts/lib/types.mjs").Context["hostName"],
  * }} [opts]
  */
 function makeContext(opts = {}) {
@@ -73,7 +73,7 @@ function makeContext(opts = {}) {
     });
   }
 
-  /** @type {Partial<import("../plugins/pstack/skills/lane/scripts/lib/types.mjs").Context>} */
+  /** @type {Partial<import("../scripts/lib/types.mjs").Context>} */
   const overrides = {
     env: opts.env ?? {},
     driverFor: async (mux) => {
