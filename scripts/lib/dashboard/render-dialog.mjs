@@ -1,5 +1,5 @@
 import { fg, scrollWindow } from "./render-format.mjs";
-import { PLAIN, clean, clusters, spansWidth, textWidth, truncate } from "./render-text.mjs";
+import { PLAIN, clean, clusters, spansWidth, takeWidthEnd, textWidth, truncate } from "./render-text.mjs";
 
 /**
  * Dialogs drawn over the dashboard: help, the command palette, pickers,
@@ -200,6 +200,11 @@ export function drawDialog(frame, screen, rowAnchor) {
   const dialog = /** @type {Dialog} */ (state.dialog);
   const shape = Object.hasOwn(SHAPES, dialog.kind) ? SHAPES[dialog.kind] : FALLBACK_SHAPE;
   const all = (Array.isArray(dialog.lines) ? dialog.lines : []).map(clean);
+  if (dialog.kind === "remove" && all[1] && textWidth(all[1]) > screen.w - 4) {
+    const space = Math.max(0, screen.w - 4);
+    const left = Math.floor(space / 2);
+    all[1] = truncate(all[1], left) + takeWidthEnd(all[1], space - left);
+  }
   if (dialog.kind === "warnings") {
     const message = all.shift() ?? "";
     let line = "";

@@ -91,7 +91,7 @@ function makeContext({ root, cwd, driver = createTestDriver() }) {
     }
   }
   const env = { ...process.env };
-  for (const key of ["TMUX", "TMUX_PANE", "TUIOS_ENV", "HERDR_ENV", "HERDR_PANE_ID", "REX_SERVER", "REX_SESSION"]) {
+  for (const key of ["TMUX", "TMUX_PANE", "TUIOS_ENV", "HERDR_ENV", "HERDR_PANE_ID", "REX_SERVER", "REX_SESSION", "REX_BIN_DIR"]) {
     delete env[key];
   }
   Object.assign(env, {

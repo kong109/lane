@@ -645,6 +645,15 @@ describe("dialogs", () => {
     `);
   });
 
+  test("narrow removal confirmations keep the host, checkout name and branch decision visible", () => {
+    const lines = ["Remove topic?", "box · /work/team/long-path/to/project__worktrees/topic", "Branch will be kept."];
+    const dialog = { kind: "remove", title: "Remove Worktree", lines, items: [], index: 0, footer: "y remove  n cancel" };
+    const shown = screen({ dialog }, 40, 10);
+    expect(shown).toContain("box · ");
+    expect(shown).toContain("/topic");
+    expect(shown).toContain("Branch will be kept.");
+  });
+
   test("remove confirmation with warnings", () => {
     const lines = ["Remove fix-auth?", "", "Has uncommitted changes.", "Has unmerged commits.", "Branch will be deleted."];
     expect(over({ kind: "remove", title: "Remove Worktree", lines, items: [], index: 0, footer: "f force  n cancel  k keep branch" })).toMatchInlineSnapshot(`
