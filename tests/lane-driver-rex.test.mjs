@@ -906,6 +906,7 @@ describe("Rex driver fake-transport unit tests (all 19 methods, local & remote)"
           currentBlock = block;
           const reader = createDriver({ transport, env: { REX_BLOCK: block } });
           expect(await reader.isCurrent(winRef)).toBe(block !== "block:psplit");
+          expect(await reader.isCurrent(winRef, { forClose: true })).toBe(true);
         }
         currentBlock = null;
       }
@@ -1701,6 +1702,25 @@ describe("Rex driver fake-transport unit tests (all 19 methods, local & remote)"
     expect(await insideDriver.isCurrent(encodeRef({ ...degraded, sessionId: "session:other" }))).toBe(false);
     expect(await insideDriver.isCurrent(localPaneRef)).toBe(true);
     expect(await insideDriver.isCurrent(localOtherPaneRef)).toBe(false);
+  });
+
+  test("a floating picker is inside the window it closes even when absent from the saved layout", async () => {
+    const { transport } = createFakeTransport(() => ({
+      stdout: JSON.stringify({ session_id: "session:s", window_id: "window:w", block_id: "block:picker" }),
+    }));
+    const driver = createDriver({ transport, env: { REX_BLOCK: "block:picker" } });
+    const win = {
+      v: 1, kind: "window", host: null, sessionId: "session:s", windowId: "window:w", blockId: "block:agent",
+    };
+    const closing = ref => driver.isCurrent(encodeRef(ref), { forClose: true });
+    const saved = { ...win, blockIds: ["block:agent", "block:shell"] };
+    expect(await driver.isCurrent(encodeRef(saved))).toBe(false);
+    expect(await closing(saved)).toBe(true);
+    expect(await closing(win)).toBe(true);
+    expect(await closing({ ...win, kind: "pane" })).toBe(false);
+    expect(await closing({ ...win, windowId: "window:other" })).toBe(false);
+    expect(await closing({ ...win, sessionId: "session:other" })).toBe(false);
+    expect(await closing({ ...win, host: "remote" })).toBe(false);
   });
 
   test("block method calls fall back from qualified to short names and cache per host", async () => {

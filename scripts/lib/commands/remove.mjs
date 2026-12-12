@@ -526,7 +526,7 @@ async function inspectLocalSessionState(context, lane) {
   for (const ref of [lane.session, ...(Array.isArray(lane.extraWindows) ? lane.extraWindows : [])]) {
     if (typeof ref === "string" && ref.length > 0 && !closingRefs.has(ref)) {
       closingRefs.add(ref);
-      if (!willSchedule && (await driver.isCurrent(ref))) {
+      if (!willSchedule && (await driver.isCurrent(ref, { forClose: true }))) {
         willSchedule = true;
       }
     }

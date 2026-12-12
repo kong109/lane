@@ -203,7 +203,7 @@ export const command = {
     /** @type {Set<string>} */
     const currentRefs = new Set();
     for (const ref of candidates) {
-      if (await driver.isCurrent(ref)) {
+      if (await driver.isCurrent(ref, { forClose: true })) {
         currentRefs.add(ref);
       }
     }

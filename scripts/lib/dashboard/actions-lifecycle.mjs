@@ -324,7 +324,7 @@ export async function isCurrent(context, driver, row, lane) {
   const refs = new Set([row.session, lane?.session].filter((ref) => typeof ref === "string" && ref.length > 0));
   for (const ref of refs) {
     try {
-      if (await driver.isCurrent(/** @type {string} */ (ref))) return true;
+      if (await driver.isCurrent(/** @type {string} */ (ref), { forClose: true })) return true;
     } catch {}
   }
   return false;

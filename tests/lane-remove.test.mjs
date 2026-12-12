@@ -810,6 +810,9 @@ test("deferred _teardown prints scheduled output and focuses main window when ru
     expect(firstArgv).not.toContain("--keep-branch");
 
     await rm(recordFile, { force: true });
+    // A floating picker belongs to the window for teardown only.
+    const isCurrent = driver.isCurrent.bind(driver);
+    driver.isCurrent = async (ref, opts) => opts?.forClose === true && isCurrent(ref);
     driver.setCurrent(keepSession);
     const schedKeepRes = await runLane(["remove", "-k", "self-keep"], {
       cwd: wtKeep,

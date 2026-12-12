@@ -264,7 +264,7 @@
  * @property {(session: string, name: string) => Promise<void>} rename
  * @property {(session: string) => Promise<void>} focus
  * @property {(session: string) => Promise<void>} close
- * @property {(session: string) => Promise<boolean>} isCurrent
+ * @property {(session: string, opts?: { forClose?: boolean }) => Promise<boolean>} isCurrent
  * @property {(session: string, pane: Pane & { cwd: string }) => Promise<string>} split
  * @property {(host: string | null, nativeId: string) => Promise<string | null>} adopt
  */

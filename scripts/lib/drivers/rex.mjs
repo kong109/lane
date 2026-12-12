@@ -3340,7 +3340,7 @@ export function createDriver(deps = {}) {
       throw new LaneError("error", `rex close failed (${res.code}): ${res.stderr.trim() || res.stdout.trim()}`);
     },
 
-    async isCurrent(session) {
+    async isCurrent(session, opts = {}) {
       const ref = decodeRef(session);
       if (ref.host !== null) return false;
       const envBlock = typeof env.REX_BLOCK === "string" ? env.REX_BLOCK.trim() : "";
@@ -3355,6 +3355,7 @@ export function createDriver(deps = {}) {
       }
       if (ref.kind === "window") {
         if (who.sessionId !== ref.sessionId || ref.windowId === null || who.windowId !== ref.windowId) return false;
+        if (opts.forClose) return true;
         if (ref.blockIds?.length) return ref.blockIds.includes(who.blockId);
         return ref.blockId === null || who.blockId === ref.blockId;
       }

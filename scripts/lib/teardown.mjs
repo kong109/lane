@@ -2135,7 +2135,7 @@ export async function closeSession(context, lane, opts) {
   /** @type {Set<string>} */
   const currentRefs = new Set();
   for (const ref of candidates) {
-    if (await driver.isCurrent(ref)) {
+    if (await driver.isCurrent(ref, { forClose: true })) {
       currentRefs.add(ref);
     }
   }
@@ -2907,7 +2907,7 @@ export async function removeLane(context, target, opts) {
   let currentRef = null;
   if (driver && candidateWindows.length > 0) {
     for (const ref of candidateWindows) {
-      if (await driver.isCurrent(ref)) {
+      if (await driver.isCurrent(ref, { forClose: true })) {
         currentRef = ref;
         break;
       }
