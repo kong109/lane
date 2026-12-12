@@ -1,9 +1,9 @@
 import { randomInt } from "node:crypto";
 
 /**
- * Keep the text label readable beside each two-cell Rex image. Only the
+ * Draw each two-cell Rex logo in the cell the table leaves blank for it. Only the
  * screen writer emits Kitty commands. Canvas lines stay plain styled text.
- * @param {Map<string, string>} icons validated base64 PNGs
+ * @param {ReadonlyMap<string, string>} icons validated base64 PNGs, read on every paint
  */
 export function agentImages(icons) {
   const first = randomInt(1, 0x7fffffff);
@@ -27,7 +27,6 @@ export function agentImages(icons) {
      * @param {Set<number>} dirty lines erased by the screen writer
      */
     paint(hits, rows, dirty) {
-      if (!icons.size) return "";
       let transmit = "";
       let placements = "";
       let erased = false;

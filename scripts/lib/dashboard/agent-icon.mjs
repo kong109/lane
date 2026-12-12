@@ -1,32 +1,35 @@
+import { AGENT_COLORS } from "./agent-colors.mjs";
 import { fg } from "./render-format.mjs";
 import { PLAIN } from "./render-text.mjs";
 
 /**
  * @typedef {import("./render-format.mjs").Frame} Frame
  * @typedef {import("./render-format.mjs").State} State
- * @typedef {import("./render-text.mjs").Color} Color
  */
 
 /**
- * The glyph and brand color of each agent kind, matching the identity defaults of workrex.
- * A kind without a color takes the terminal's own foreground.
+ * The symbol each agent kind shows where its logo cannot be drawn. Each is one
+ * column wide and echoes the brand's mark without spelling its name.
  *
- * @type {ReadonlyMap<string, { glyph: string, color?: Color }>}
+ * @type {ReadonlyMap<string, string>}
  */
-const IDENTITIES = new Map(Object.entries({
-  claude: { glyph: "CC", color: [0xd9, 0x77, 0x57] },
-  codex: { glyph: "CX", color: [0x10, 0xa3, 0x7f] },
-  opencode: { glyph: "OC", color: 4 },
-  gemini: { glyph: "G", color: [0x07, 0x8e, 0xfa] },
-  agy: { glyph: "⋂", color: [0x89, 0x57, 0xe5] },
-  pi: { glyph: "π", color: [0x96, 0xbb, 0xb5] },
-  omp: { glyph: "⌥", color: [0xe0, 0x57, 0x35] },
-  "kiro-cli": { glyph: "K" },
-  vibe: { glyph: "V", color: [0xff, 0x82, 0x05] },
-  copilot: { glyph: "CP", color: [0x89, 0x57, 0xe5] },
-  grok: { glyph: "GK", color: [0x1d, 0x9b, 0xf0] },
-  muse: { glyph: "MU", color: [0x00, 0x82, 0xfb] },
+const SYMBOLS = new Map(Object.entries({
+  claude: "✳",
+  codex: "⬡",
+  opencode: "▣",
+  gemini: "✦",
+  agy: "⋂",
+  pi: "π",
+  omp: "⌥",
+  "kiro-cli": "◓",
+  vibe: "▚",
+  copilot: "⚇",
+  grok: "⊘",
+  muse: "∞",
 }));
+
+/** For a custom or missing kind. */
+const GENERIC_SYMBOL = "◇";
 
 /**
  * The grayscale theme and `NO_COLOR` both ask for no brand color.
@@ -41,12 +44,13 @@ function monochrome(state) {
 /**
  * @param {string | null | undefined} kind
  * @param {Frame} frame
- * @returns {import("./render-text.mjs").Span[]} `?` for a kind with no identity
+ * @returns {import("./render-text.mjs").Span[]} a dimmed generic symbol for a kind lane does not know
  */
 export function agentIconSpans(kind, { state, palette }) {
-  const identity = IDENTITIES.get(kind ?? "");
-  const glyph = identity?.glyph ?? "?";
+  const symbol = SYMBOLS.get(kind ?? "");
+  const glyph = symbol ?? GENERIC_SYMBOL;
   if (monochrome(state)) return [[glyph, PLAIN]];
-  const color = identity ? identity.color : palette.dimmed;
+  // Only a known kind reads AGENT_COLORS, so `constructor` never reaches a prototype.
+  const color = symbol === undefined ? palette.dimmed : AGENT_COLORS[/** @type {string} */ (kind)];
   return [[glyph, color === undefined ? PLAIN : fg(color)]];
 }
