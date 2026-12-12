@@ -1531,7 +1531,7 @@ describe("lane add", () => {
             return {
               code: 0,
               stdout: JSON.stringify({
-                sessions: [{ session_id: "session:s1", label: "work" }],
+                sessions: [{ session_id: "session:s1", label: "budget-proj" }],
               }),
               stderr: "",
             };
@@ -1541,7 +1541,7 @@ describe("lane add", () => {
               code: 0,
               stdout: JSON.stringify({
                 session_id: sub[2],
-                label: "work",
+                label: "budget-proj",
                 windows: [],
               }),
               stderr: "",

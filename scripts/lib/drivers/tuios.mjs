@@ -2396,31 +2396,9 @@ export function createDriver(deps = {}) {
     }
 
     if (opts.group) {
-      /** @type {string | null} */
-      let callerTabLabel = null;
-      /** @type {string | null} */
-      let callerSessionLabel = null;
-      if (typeof env.TUIOS_SESSION === "string" && env.TUIOS_SESSION.trim().length > 0) {
-        callerSessionLabel = env.TUIOS_SESSION.trim();
-        const callerPaneId = typeof env.TUIOS_PANE_ID === "string" ? env.TUIOS_PANE_ID.trim() : "";
-        try {
-          const [callerWins, callerWs] = await Promise.all([
-            transport.call(null, "list-windows", { session: callerSessionLabel }),
-            transport.call(null, "list-workspaces", { session: callerSessionLabel }),
-          ]);
-          const matchedWin = callerPaneId
-            ? extractWindows(callerWins).find((w) => extractWindowId(w) === callerPaneId)
-            : null;
-          if (matchedWin) {
-            const wsEntry = extractWorkspaces(callerWs).find((ws) => ws?.workspace === matchedWin.workspace);
-            callerTabLabel =
-              (typeof wsEntry?.name === "string" && wsEntry.name.length > 0 ? wsEntry.name : null) ??
-              (typeof matchedWin.custom_name === "string" && matchedWin.custom_name.length > 0
-                ? matchedWin.custom_name
-                : null);
-          }
-        } catch {}
-      }
+      const { callerTabLabel, callerSessionLabel } = opts.group.originTab === undefined
+        ? await originLabels()
+        : { callerTabLabel: opts.group.originTab, callerSessionLabel: null };
       const groupLabel = groupedSessionLabel({
         callerTabLabel,
         callerSessionLabel,
@@ -2474,9 +2452,42 @@ export function createDriver(deps = {}) {
     };
   }
 
+  async function originLabels() {
+    /** @type {string | null} */
+    let callerTabLabel = null;
+    /** @type {string | null} */
+    let callerSessionLabel = null;
+    if (typeof env.TUIOS_SESSION === "string" && env.TUIOS_SESSION.trim().length > 0) {
+      callerSessionLabel = env.TUIOS_SESSION.trim();
+      const callerPaneId = typeof env.TUIOS_PANE_ID === "string" ? env.TUIOS_PANE_ID.trim() : "";
+      try {
+        const [callerWins, callerWs] = await Promise.all([
+          transport.call(null, "list-windows", { session: callerSessionLabel }),
+          transport.call(null, "list-workspaces", { session: callerSessionLabel }),
+        ]);
+        const matchedWin = callerPaneId
+          ? extractWindows(callerWins).find((w) => extractWindowId(w) === callerPaneId)
+          : null;
+        if (matchedWin) {
+          const wsEntry = extractWorkspaces(callerWs).find((ws) => ws?.workspace === matchedWin.workspace);
+          callerTabLabel =
+            (typeof wsEntry?.name === "string" && wsEntry.name.length > 0 ? wsEntry.name : null) ??
+            (typeof matchedWin.custom_name === "string" && matchedWin.custom_name.length > 0
+              ? matchedWin.custom_name
+              : null);
+        }
+      } catch {}
+    }
+    return { callerTabLabel, callerSessionLabel };
+  }
+
   /** @type {LaneDriver} */
   const driver = {
     id: "tuios",
+
+    async originTab() {
+      return (await originLabels()).callerTabLabel;
+    },
 
     async available(host) {
       try {

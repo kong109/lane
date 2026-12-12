@@ -1533,6 +1533,8 @@ export function createDriver(deps = {}) {
   const remoteClockOffsetCache = new Map();
   /** @type {Map<string, string>} */
   const workingSessionCache = new Map();
+  /** @type {Map<string, { id: string, label: string }>} */
+  const workingSessionLabels = new Map();
   /** @type {Map<string, Set<string>>} */
   const temporarySessionsByHost = new Map();
   const TEMP_SESSION_PREFIX = "lane-tmp-";
@@ -1687,8 +1689,10 @@ export function createDriver(deps = {}) {
       const firstId = first ? (first.session_id ?? first.id) : null;
       if (firstId) {
         workingSessionCache.set(key, firstId);
+        workingSessionLabels.set(key, { id: firstId, label: first?.label ?? first?.name });
       } else {
         workingSessionCache.delete(key);
+        workingSessionLabels.delete(key);
       }
     }
     return list;
@@ -2393,9 +2397,25 @@ export function createDriver(deps = {}) {
     return { windowId, blockId };
   }
 
+  /** @param {ReturnType<typeof extractWhoamiFields> | null} caller */
+  async function originLabels(caller) {
+    const session = caller?.sessionId ? await inspectSession(null, caller.sessionId) : null;
+    const tab = session && caller?.windowId
+      ? extractWindowsList(session).find((w) => (w?.window_id ?? w?.id) === caller.windowId)
+      : null;
+    return {
+      callerTabLabel: typeof tab?.label === "string" ? tab.label : null,
+      callerSessionLabel: typeof session?.label === "string" ? session.label : null,
+    };
+  }
+
   /** @type {LaneDriver} */
   const driver = {
     id: "rex",
+
+    async originTab() {
+      return (await originLabels(await readWhoami(null))).callerTabLabel;
+    },
 
     async available(host) {
       try {
@@ -2642,9 +2662,9 @@ export function createDriver(deps = {}) {
         sessionId = await createSessionWithWindows(opts.name, false);
       } else {
         const inRex = typeof env.REX_BLOCK === "string" && env.REX_BLOCK.trim().length > 0;
-        const group = !requestedParent && (host === null || inRex) ? opts.group : undefined;
+        const group = !requestedParent ? opts.group : undefined;
         const localCaller = host === null && (opts.after === "current" || (!requestedParent && !defaultSession && inRex));
-        if (group || localCaller) {
+        if (localCaller || (group && group.originTab === undefined && (host === null || inRex))) {
           callerInfo = await readWhoami(null);
         }
 
@@ -2654,27 +2674,16 @@ export function createDriver(deps = {}) {
         if (requestedParent !== null) {
           target = await resolveNamedSessionTarget(requestedParent);
         } else if (group) {
-          let callerTabLabel = null;
-          let callerSessionLabel = null;
-          if (callerInfo?.sessionId) {
-            const callerSess = await inspectSession(null, callerInfo.sessionId);
-            if (callerSess) {
-              callerSessionLabel = typeof callerSess.label === "string" ? callerSess.label : null;
-              if (callerInfo.windowId) {
-                const callerWin = extractWindowsList(callerSess).find(
-                  (w) => (w?.window_id ?? w?.id) === callerInfo.windowId,
-                );
-                callerTabLabel = typeof callerWin?.label === "string" ? callerWin.label : null;
-              }
-            }
-          }
-          const targetLabel = groupedSessionLabel({
-            callerTabLabel,
-            callerSessionLabel,
-            project: group.project,
-            isLocal: host === null,
-          });
-          target = await resolveNamedSessionTarget(targetLabel);
+          const labels = group.originTab === undefined
+            ? await originLabels(callerInfo)
+            : { callerTabLabel: group.originTab };
+          const targetLabel = groupedSessionLabel({ ...labels, project: group.project, isLocal: host === null });
+          // Remote preparation already listed the working session. Only reuse an exact label match.
+          const key = hostKey(host);
+          const cached = host !== null ? workingSessionLabels.get(key) : null;
+          target = cached?.label === targetLabel && cached.id === workingSessionCache.get(key)
+            ? { kind: "existing", sessionId: cached.id }
+            : await resolveNamedSessionTarget(targetLabel);
         } else if (defaultSession) {
           const resolvedDefault = await resolveDefaultSessionId(host);
           target = resolvedDefault

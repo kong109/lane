@@ -1149,6 +1149,12 @@ export function createDriver(options = {}) {
   return {
     id: "tmux",
 
+    async originTab() {
+      if (!env.TMUX_PANE) return null;
+      const res = await runTmux(["display-message", "-p", "-t", env.TMUX_PANE, "#{window_name}"]);
+      return res.code === 0 ? res.stdout.trim() || null : null;
+    },
+
     async available(host) {
       if (host !== null) return false;
       try {

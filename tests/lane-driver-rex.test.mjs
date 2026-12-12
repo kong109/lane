@@ -1279,6 +1279,32 @@ describe("Rex driver fake-transport unit tests (all 19 methods, local & remote)"
     ]);
   });
 
+  test("outside Rex a remote window uses the project or mixed-mux origin, never an unrelated first session", async () => {
+    const { transport } = createFakeTransport((args) => {
+      const sub = stripHostPrefix(args);
+      if (sub[0] === "whoami") return { stdout: JSON.stringify({ api_revision: 31 }) };
+      if (sub[0] === "ls") {
+        return { stdout: JSON.stringify([
+          { session_id: "session:wrong", label: "unrelated" },
+          { session_id: "session:project", label: "lane" },
+          { session_id: "session:tab", label: "Build queue" },
+        ]) };
+      }
+      if (sub[4] === "session.new_window") {
+        return { stdout: JSON.stringify({ window_id: "window:new", block_ids: ["block:new"] }) };
+      }
+      return { stdout: "{}" };
+    });
+    const driver = createDriver({ transport, env: {} });
+    for (const [originTab, id] of [[undefined, "project"], ["Build queue", "tab"], ["Window abcd", "project"]]) {
+      const ref = await driver.open("box", {
+        name: "test", mode: "window", group: { project: "lane", originTab }, focus: false, cwd: "/work",
+        windows: [{ panes: [{ argv: ["/bin/sh"] }] }],
+      });
+      expect(decodeRef(ref).sessionId).toBe("session:" + id);
+    }
+  });
+
   test("remote windows use the local originating tab, then reuse its remote session", async () => {
     let label;
     const { transport, calls } = createFakeTransport((args) => {

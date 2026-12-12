@@ -2007,23 +2007,12 @@ export function createDriver(deps = {}) {
     }
 
     if (opts.group) {
-      let callerTabLabel = null;
-      let callerWorkspaceLabel = null;
-      if (host === null || env.HERDR_TAB_ID) {
-        const origin = host === null ? snapshot : await readSnapshot(null).catch(() => ({}));
-        const wsEnv = typeof env.HERDR_WORKSPACE_ID === "string" ? env.HERDR_WORKSPACE_ID.trim() : "";
-        const tabEnv = typeof env.HERDR_TAB_ID === "string" ? env.HERDR_TAB_ID.trim() : "";
-        if (host === null && wsEnv) {
-          const wsObj = workspaces.find((w) => isPlainObject(w) && w.workspace_id === wsEnv);
-          if (typeof wsObj?.label === "string") callerWorkspaceLabel = wsObj.label;
-        }
-        if (tabEnv) {
-          const tabObj = (Array.isArray(origin.tabs) ? origin.tabs : []).find(
-            (t) => isPlainObject(t) && t.tab_id === tabEnv,
-          );
-          if (typeof tabObj?.label === "string") callerTabLabel = tabObj.label;
-        }
-      }
+      const callerTabLabel = opts.group.originTab === undefined
+        ? await originTab(host === null ? snapshot : null)
+        : opts.group.originTab;
+      const wsId = host === null ? env.HERDR_WORKSPACE_ID?.trim() : null;
+      const ws = wsId ? workspaces.find((w) => isPlainObject(w) && w.workspace_id === wsId) : null;
+      const callerWorkspaceLabel = typeof ws?.label === "string" ? ws.label : null;
       const groupLabel = groupedSessionLabel({
         callerTabLabel,
         callerWorkspaceLabel,
@@ -2803,9 +2792,21 @@ export function createDriver(deps = {}) {
     return observationFromRecord(record, hostNowMs);
   }
 
+  /** @param {Record<string, any> | null} [snapshot] */
+  async function originTab(snapshot = null) {
+    const id = env.HERDR_TAB_ID?.trim();
+    if (!id) return null;
+    const origin = snapshot ?? await readSnapshot(null).catch(() => null);
+    const tab = Array.isArray(origin?.tabs)
+      ? origin.tabs.find((t) => isPlainObject(t) && t.tab_id === id)
+      : null;
+    return typeof tab?.label === "string" ? tab.label : null;
+  }
+
   /** @type {LaneDriver} */
   const driver = {
     id: "herdr",
+    originTab,
 
     async available(host) {
       try {

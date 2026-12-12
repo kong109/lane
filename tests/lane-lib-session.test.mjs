@@ -2505,6 +2505,29 @@ describe("startSession", () => {
     );
   });
 
+  test("remote grouping reads the source mux when it differs from the destination", async () => {
+    const dir = await makeTempDir();
+    const { io } = createTrackedIo(dir, { os: "linux" });
+    const driver = createTestDriver({ id: "herdr" });
+    const asked = [];
+    const origin = {
+      env: { REX_BLOCK: "block:caller" },
+      driverFor: async mux => {
+        asked.push(mux);
+        return { originTab: async () => "lane admin" };
+      },
+    };
+    const opts = {
+      host: "box", cwd: dir, worktree: dir, project: "lane", origin, launch: null,
+      layout: makeLayout({ mode: "window", sessionGrouping: "source_tab" }),
+    };
+    await startSession(driver, io, { ...opts, name: "worker" });
+    expect(driver.calls.open[0].opts.group).toEqual({ project: "lane", originTab: "lane admin" });
+    await startSession(driver, io, { ...opts, name: "other", parentSession: "explicit" });
+    expect(driver.calls.open[1].opts.parentSession).toBe("explicit");
+    expect(asked).toEqual(["rex"]);
+  });
+
   test("applies windowPlacement, session mode, sessionGrouping source_tab, windowPrefix, focus/background, and zoom->focus", async () => {
     const dir = await makeTempDir("lane-proj-");
     const { io } = createTrackedIo(dir, { os: "linux" });

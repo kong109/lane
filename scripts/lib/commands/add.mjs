@@ -2274,6 +2274,7 @@ export const command = {
               const reopenParentSession =
                 reopenMode === "session" ? null : (options.parentSession ?? existingLane.parentSession ?? null);
               const started = await startSession(driver, hostIo, {
+                origin: context,
                 host: muxHost,
                 name: handle,
                 cwd: remoteWorkingDir,
@@ -3045,6 +3046,7 @@ async function createRemoteLane(context, params) {
 
     const epoch = await driver.epoch(muxHost);
     const started = await startSession(driver, hostIo, {
+      origin: context,
       host: muxHost,
       name: handle,
       cwd: remoteWorkingDir,

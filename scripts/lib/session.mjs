@@ -10,6 +10,7 @@ import {
   resolveAgent,
   splitShellWords,
 } from "./agents.mjs";
+import { detectMux } from "./drivers/select.mjs";
 import { LaneError } from "./errors.mjs";
 import { sessionName } from "./lanes.mjs";
 
@@ -1281,6 +1282,7 @@ export function validatePromptConsumption(classifiedWindows, allResolvedPanes, l
  *   env?: Record<string, string>,
  *   focus?: boolean,
  *   project?: string,
+ *   origin?: import("./types.mjs").Context,
  *   parentSession?: string | null,
  *   now?: Date | (() => Date),
  *   readyPollMs?: number,
@@ -1486,6 +1488,19 @@ export async function startSession(driver, io, opts) {
         ? project.trim()
         : projectNameFromWorktree(worktree, io.os);
     openOpts.group = { project: groupProject };
+    if (host !== null && resolvedParentSession === null && opts.origin) {
+      // A remote mux cannot identify the caller's tab in a different local mux.
+      let source;
+      try {
+        source = detectMux(opts.origin.env);
+      } catch {
+        // No unambiguous local mux. The destination driver can fall back to the project.
+      }
+      if (source && source !== driver.id) {
+        const local = await opts.origin.driverFor(source).catch(() => null);
+        openOpts.group.originTab = await local?.originTab?.().catch(() => null) ?? null;
+      }
+    }
   }
 
   const launchAt = resolveDate(now).toISOString();

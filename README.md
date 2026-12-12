@@ -96,7 +96,7 @@ In the snapshot, `WINDOW` shows whether the lane's window is open. `STATUS` show
 
 `lane` runs on Linux, macOS, and Windows. Rex, tuios, and herdr support remote lanes through their own transports. tmux supports local lanes on hosts where tmux runs. The driver notes describe each multiplexer and its platform limits. [Rex](docs/drivers/rex.md), [tuios](docs/drivers/tuios.md), [herdr](docs/drivers/herdr.md), [tmux](docs/drivers/tmux.md).
 
-New remote lanes share a session named after the tab you launched them from. Rex uses the tab label, tuios uses the workspace name or window name, and herdr uses the tab label for the remote workspace. An unnamed tab falls back to the project name. Use `--parent-session NAME` in window mode to choose a session or `--session` to give a lane its own session. Set `session_grouping: none` to disable grouping.
+New remote lanes share a session named after the tab you launched them from. Rex and herdr use the tab label, tmux uses the window name, and tuios uses the workspace or window name. This also works when the remote uses a different multiplexer. An unnamed tab falls back to the project name. Use `--parent-session NAME` in window mode to choose a session or `--session` to give a lane its own session. Set `session_grouping: none` to disable grouping.
 
 ## JavaScript API
 

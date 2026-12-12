@@ -391,6 +391,7 @@ export const command = {
         let newEpoch = await driver.epoch(muxHost);
         const layout = buildResurrectLayout(config, lane);
         const { session, launch } = await startSession(driver, io, {
+          origin: context,
           host: muxHost,
           name: lane.target ?? lane.handle,
           cwd: effectiveWorkingDir,

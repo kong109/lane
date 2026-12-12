@@ -224,7 +224,7 @@
  * @property {Window[]} windows
  * @property {"window" | "session"} mode
  * @property {"current" | "last"} [after]
- * @property {{ project: string }} [group]
+ * @property {{ project: string, originTab?: string | null }} [group]
  * @property {string | null} [parentSession]
  * @property {boolean} focus
  */
@@ -245,6 +245,7 @@
 /**
  * What each multiplexer driver provides.
  * @typedef {object} LaneDriver
+ * @property {() => Promise<string | null>} [originTab] Local tab label when the destination uses another driver.
  * @property {"rex" | "tuios" | "herdr" | "tmux"} id
  * @property {(host: string | null) => Promise<boolean>} available
  * @property {(host: string | null, argv: string[], opts: { cwd?: string, env?: Record<string, string>, timeoutMs?: number }) => Promise<{ code: number, stdout: string, stderr: string }>} exec

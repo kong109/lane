@@ -764,6 +764,7 @@ async function openOneTarget({ context, rawName, target, request, config, briefT
 
   let epoch = await driver.epoch(muxHost);
   const opened = await startSession(driver, io, {
+    origin: context,
     host: muxHost,
     name: windowNameToOpen,
     cwd: effectiveWorkingDir,
