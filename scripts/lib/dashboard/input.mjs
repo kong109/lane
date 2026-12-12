@@ -62,7 +62,7 @@ export function createDecoder(emit, { escapeTimeoutMs = 30 } = {}) {
         const text = paste + pending.slice(0, end);
         pending = pending.slice(end + PASTE_END.length);
         paste = null;
-        emit({ type: "paste", text: normalizeNewlines(text) });
+        emit({ type: "paste", text });
         continue;
       }
       const token = scan(pending, final);
@@ -93,7 +93,7 @@ export function createDecoder(emit, { escapeTimeoutMs = 30 } = {}) {
         const text = paste + pending;
         pending = "";
         paste = null;
-        emit({ type: "paste", text: normalizeNewlines(text) });
+        emit({ type: "paste", text });
       }
     },
   };
@@ -125,7 +125,10 @@ function scan(s, final) {
 function csi(s, final) {
   const match = CSI.exec(s);
   if (!match) {
-    if (!CSI_PARTIAL.test(s)) return alt(s);
+    if (!CSI_PARTIAL.test(s)) {
+      const interrupted = s.slice(2).search(/[\x00-\x1f]/);
+      return interrupted < 0 ? alt(s) : { length: interrupted + 2 };
+    }
     return final ? unfinished(s) : null;
   }
   const [whole, params, intermediates, finalByte] = match;
@@ -193,7 +196,9 @@ function unfinished(s) {
  */
 function alt(s) {
   const next = /** @type {Token & { event: KeyEvent }} */ (single(s.slice(1)));
-  return keyToken(`Alt+${next.event.key}`, s.slice(0, 1 + next.length));
+  const key = next.event.key;
+  const chord = key.startsWith("Ctrl+") ? `Ctrl+Alt+${key.slice(5)}` : `Alt+${key}`;
+  return keyToken(chord, s.slice(0, 1 + next.length));
 }
 
 /**
@@ -248,14 +253,14 @@ function withModifiers(name, param) {
 function sgrMouse(params, finalByte) {
   const match = /^(\d+);(\d+);(\d+)$/.exec(params);
   if (!match || finalByte !== "M") return undefined;
-  const code = Number(match[1]);
-  if (code & 32) return undefined;
+  const [code, x, y] = match.slice(1).map(Number);
+  if (code > 127 || (code & 32) || x < 1 || y < 1 || !Number.isSafeInteger(x) || !Number.isSafeInteger(y)) return undefined;
   const low = code & 3;
   const button = code & 64
     ? (low === 0 ? "up" : low === 1 ? "down" : undefined)
     : (low === 0 ? "left" : low === 2 ? "right" : undefined);
   if (!button) return undefined;
-  return { type: "mouse", x: Number(match[2]) - 1, y: Number(match[3]) - 1, button };
+  return { type: "mouse", x: x - 1, y: y - 1, button };
 }
 
 /**
@@ -268,9 +273,4 @@ function partialSuffix(s, marker) {
     if (s.endsWith(marker.slice(0, n))) return n;
   }
   return 0;
-}
-
-/** Terminals send pasted line breaks as CR. */
-function normalizeNewlines(/** @type {string} */ text) {
-  return text.replace(/\r\n?/g, "\n");
 }

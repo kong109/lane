@@ -132,7 +132,7 @@ describe("lone Esc and fragments", () => {
       { type: "key", key: "Delete", raw: "\x1b[3~" },
       { type: "key", key: "Alt+x", raw: "\x1bx" },
       { type: "key", key: "Shift+Tab", raw: "\x1b[Z" },
-      { type: "paste", text: "pasted\n\x1b[A line" },
+      { type: "paste", text: "pasted\r\x1b[A line" },
       { type: "mouse", x: 9, y: 4, button: "left" },
       { type: "mouse", x: 0, y: 0, button: "down" },
       { type: "key", key: "q", raw: "q" },
@@ -141,9 +141,9 @@ describe("lone Esc and fragments", () => {
 });
 
 describe("bracketed paste", () => {
-  test("paste text is verbatim apart from CR line breaks", () => {
+  test("paste text is verbatim", () => {
     expect(decode("\x1b[200~a\r\nb\rc\x1bq\x03\x1b[201~x")).toEqual([
-      { type: "paste", text: "a\nb\nc\x1bq\x03" },
+      { type: "paste", text: "a\r\nb\rc\x1bq\x03" },
       { type: "key", key: "x", raw: "x" },
     ]);
   });
@@ -219,4 +219,21 @@ describe("terminal responses", () => {
   test("a response split across chunks is still discarded", () => {
     expect(keys("\x1b]11;rgb:ff", "ff/0/0", "\x1b", "\\z")).toEqual(["z"]);
   });
+});
+
+test("resumes on a fresh escape or control key after an interrupted report", () => {
+  expect(keys("\x1b[?1;\x1b[D\x1b[3;\x03")).toEqual(["Left", "Ctrl+c"]);
+});
+
+test("does not turn extra mouse buttons or invalid coordinates into clicks", () => {
+  expect(decode("\x1b[<128;1;1M\x1b[<0;0;1M\x1b[<2;4;0M")).toEqual([]);
+});
+
+test("partial paste markers stay in the pasted text", () => {
+  const text = "q\r\né🦊\t\x03\x1b[A\x1b[<2;1;1M\x1b[201!\x1b[20";
+  expect(decode("\x1b[200~", text, "\x1b[201~")).toEqual([{ type: "paste", text }]);
+});
+
+test("modified control keys use the same order as navigation keys", () => {
+  expect(keys("\x1b\x11")).toEqual(["Ctrl+Alt+q"]);
 });
