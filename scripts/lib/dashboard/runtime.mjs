@@ -4,6 +4,7 @@ import { LaneError } from "../errors.mjs";
 import { projectOf } from "../lanes.mjs";
 import { loadRexArt } from "./rex-art.mjs";
 import { agentImages } from "./agent-images.mjs";
+import { openPrompts, PROMPT_SERVICES, promptEvent, reconcilePin, selectedPrompt } from "./prompt-overlay.mjs";
 import { loadSettings, saveSettings } from "./settings.mjs";
 
 /**
@@ -32,6 +33,7 @@ import { loadSettings, saveSettings } from "./settings.mjs";
  * @property {{ loadDiff: Function, diffEvent: Function }} diff
  * @property {{ openDialog: Function, dialogEvent: Function }} dialogs
  * @property {{ createDecoder: (emit: (event: InputEvent) => void) => { write(chunk: Buffer | string): void, end(): void } }} input
+ * @property {typeof PROMPT_SERVICES} [prompts] prompt history services, when not the real ones
  */
 
 /**
@@ -75,7 +77,7 @@ const MAX_REMEMBERED = 64;
 const BUSY = "Working… Ctrl+c quits";
 
 const DIALOG_KINDS = ["help", "warnings", "columns", "palette", "menu", "kill", "close", "remove", "sweep", "add", "base", "project", "sort"];
-const NEEDS_ROW = new Set(["jump", "peek", "input", "commit", "merge", "send", "openPr", "checks", "guide", "diff"]);
+const NEEDS_ROW = new Set(["jump", "peek", "input", "commit", "merge", "send", "openPr", "checks", "guide", "diff", "prompts"]);
 /**
  * The key a click on a dialog item stands for. A kind left out only moves the selection,
  * so a click can never confirm a dialog that creates or removes something.
@@ -225,6 +227,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
   const t = { ...TIMING, ...timing };
   const { input, output } = terminal;
   const { model } = modules;
+  const prompts = modules.prompts ?? PROMPT_SERVICES;
   const mux = opts.mux;
   const screen = createScreen(output);
 
@@ -391,6 +394,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
    */
   function settle() {
     holdInputTarget();
+    reconcilePin(state);
     const row = currentRow();
     const key = row ? `${state.tab}\0${row.id}` : "";
     if (key !== preview.key) {
@@ -589,6 +593,41 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     say(note || `Sent ${what} to ${labelOf(row)}`);
   }
 
+  /**
+   * Not awaited by the event queue: a slow host must not hold up Esc. A result that arrives after
+   * the list closed lands on an object nothing shows.
+   * @param {Row} row
+   */
+  function showPrompts(row) {
+    const overlay = openPrompts(state, row);
+    call(() => prompts.loadPromptHistory(quiet, row))
+      .then(
+        (history) => {
+          overlay.history = history;
+        },
+        (err) => {
+          overlay.error = `History unavailable: ${plain(messageOf(err))}`;
+        },
+      )
+      .then(requestRender);
+  }
+
+  /** @param {import("./prompt-overlay.mjs").PromptOverlay} overlay */
+  async function jumpToSelectedPrompt(overlay) {
+    const entry = selectedPrompt(overlay);
+    if (!entry) return;
+    overlay.error = "";
+    try {
+      await call(() => prompts.jumpToPrompt(quiet, overlay.row, overlay.history, entry));
+    } catch (err) {
+      overlay.error = `Jump failed: ${plain(messageOf(err))}`;
+      return;
+    }
+    state.prompts = null;
+    model.recordJump(state, overlay.row.id);
+    if (config.close_on_jump) return finish(0);
+  }
+
   /** @type {{ row: Row, base: string | null } | null} The row a diff was opened for, whatever is selected now. */
   let diffTarget = null;
 
@@ -677,6 +716,7 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
     merge: (_, row) => send(row, config.merge, "the merge prompt"),
     send: (effect, row) => send(row, effect.text ?? "", "your comment"),
     diff: (_, row) => openDiff(row, "wip"),
+    prompts: (_, row) => showPrompts(row),
     closeDiff: () => {
       cwdRoot = null;
       state.diff = null;
@@ -752,6 +792,10 @@ export async function runDashboardWith(context, opts, modules, terminal, timing 
 
   /** @param {InputEvent} event */
   async function route(event) {
+    if (state.prompts) {
+      if (promptEvent(state, event, frame.hits) === "jump") await jumpToSelectedPrompt(state.prompts);
+      return;
+    }
     if (state.dialog) {
       const key = event.type === "mouse" ? dialogMouse(event) : event;
       if (!key) return;

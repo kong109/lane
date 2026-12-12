@@ -29,6 +29,7 @@
  */
 
 import { nameText } from "./render-text.mjs";
+import { scrollPin, shownPin, unpin } from "./prompt-overlay.mjs";
 
 /** @typedef {import("../dashboard-table.mjs").DashboardRow} DashboardRow */
 /** @typedef {"agents" | "worktrees"} Tab */
@@ -99,6 +100,8 @@ import { nameText } from "./render-text.mjs";
  * @property {boolean} loading
  * @property {object | null} dialog
  * @property {object | null} diff
+ * @property {import("./prompt-overlay.mjs").PromptOverlay | null} prompts open prompt history list
+ * @property {import("./prompt-overlay.mjs").PromptPin | null} pin preview held at a past prompt
  * @property {boolean} tip
  * @property {number} pageSize
  * @property {number} [previewRows]
@@ -224,6 +227,8 @@ export function createModel(config = {}, prefs = {}, opts = {}) {
     loading: true,
     dialog: null,
     diff: null,
+    prompts: null,
+    pin: null,
     tip: true,
     pageSize: 10,
     inputId: null,
@@ -482,6 +487,8 @@ function setTab(state, tab) {
  * @param {number} delta lines toward history when positive
  */
 function scrollPreview(state, delta) {
+  const pin = shownPin(state);
+  if (pin) return scrollPin(pin, delta, state.previewRows ?? 1);
   const lines = state.preview === "" ? 0 : state.preview.split("\n").length;
   state.previewScroll = Math.max(0, Math.min(state.previewScroll + delta, Math.max(0, lines - 1)));
 }
@@ -613,6 +620,7 @@ const BINDINGS = [
   { key: "o", label: "Open PR in browser", blocked: needsPr, run: rowEffect("openPr") },
   { key: "O", label: "Open PR checks in browser", blocked: needsPr, run: rowEffect("checks") },
   { key: "p", label: "Peek at agent", tab: "agents", blocked: needsSession, run: rowEffect("peek") },
+  { key: "H", label: "Show prompt history", tab: "agents", blocked: needsSession, run: rowEffect("prompts") },
   { key: "s", label: "Choose sort order", tab: "agents", run: plainEffect("sort") },
   {
     key: "F",
@@ -714,6 +722,7 @@ const SILENT = {
   "Shift+Tab": (state) => setTab(state, state.tab === "agents" ? "worktrees" : "agents"),
   "Ctrl+c": () => ({ type: "quit" }),
   Esc: (state) => {
+    if (unpin(state)) return null;
     if (state.filter === "") return { type: "quit" };
     state.filter = "";
     updateRows(state);
